@@ -1,0 +1,3 @@
+out/
+vendor/larkspur/config/generated.mk
+device/larkspur/pc_x86_64/prebuilt/

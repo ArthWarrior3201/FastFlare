@@ -1,0 +1,9 @@
+// Shared security-chip detection and attestation parsing.
+android_library {
+    name: "larkspur-hwsec",
+    srcs: ["src/main/java/**/*.kt"],
+    manifest: "src/main/AndroidManifest.xml",
+    sdk_version: "system_current",
+    min_sdk_version: "35",
+    system_ext_specific: true,
+}

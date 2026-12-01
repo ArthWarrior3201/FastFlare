@@ -1,0 +1,91 @@
+#!/bin/busybox sh
+# Larkspur PC/VM boot loader stage (runs before Android's own init).
+#
+# The .iso holds: kernel, this initrd, system.img and vendor.img. This script
+#   1. finds the disc/USB/disk that carries larkspur.id,
+#   2. mounts system.img as the new root and vendor.img on /vendor,
+#   3. gives Android a userdata device (installed partition, or a RAM-backed
+#      one for live sessions) at /dev/block/by-name/userdata,
+#   4. hands over to Android's init at the SELinux stage. Android then mounts
+#      and encrypts /data itself (file-based encryption) from the fstab.
+#
+# Kernel command line options (set from the GRUB menu):
+#   larkspur.live=1        RAM-backed /data, nothing is written to disk
+#   larkspur.install=1     open the installer instead of booting
+#   larkspur.debug=1       drop to a shell before handing over
+/bin/busybox --install -s /bin
+export PATH=/bin
+mkdir -p /proc /sys /dev /media /android /tmp
+mount -t proc proc /proc
+mount -t sysfs sysfs /sys
+mount -t devtmpfs devtmpfs /dev
+echo 0 > /proc/sys/kernel/printk
+
+cmdline=$(cat /proc/cmdline)
+has() { case " $cmdline " in *" $1 "*) return 0;; esac; return 1; }
+log() { echo "larkspur: $*" > /dev/kmsg; echo "larkspur: $*"; }
+rescue() { log "$*"; log "dropping to a shell (type 'exit' to retry)"; setsid cttyhack sh; }
+
+ID=$(cat /larkspur.id)
+
+# 1. Find the boot media. USB and NVMe may take a moment to appear.
+find_media() {
+  for try in 1 2 3 4 5 6 7 8 9 10; do
+    for dev in /dev/sr* /dev/vd* /dev/sd* /dev/nvme*n* /dev/mmcblk*; do
+      [ -b "$dev" ] || continue
+      mount -o ro "$dev" /media 2>/dev/null || continue
+      if [ -f /media/larkspur.id ] && [ "$(cat /media/larkspur.id)" = "$ID" ]; then
+        log "boot media: $dev"; MEDIA=$dev; return 0
+      fi
+      umount /media
+    done
+    sleep 1
+  done
+  return 1
+}
+while ! find_media; do rescue "could not find the Larkspur boot media ($ID)"; done
+
+if has larkspur.install=1; then
+  /bin/larkspur-install /media || rescue "installer exited"
+  reboot -f
+fi
+
+# 2. Root and vendor.
+mount -o ro,loop /media/system.img /android || rescue "cannot mount system.img"
+mount -o ro,loop /media/vendor.img /android/vendor || rescue "cannot mount vendor.img"
+
+# 3. userdata. An installed system has a GPT partition labelled "userdata";
+#    otherwise /data lives in RAM. Android formats an all-zero device on first
+#    boot (fstab flag "formattable") and encrypts it with its own keys.
+mkdir -p /dev/block/by-name
+data=""
+if ! has larkspur.live=1; then
+  for u in /sys/class/block/*/uevent; do
+    if grep -q '^PARTNAME=userdata$' "$u"; then
+      data=/dev/$(sed -n 's/^DEVNAME=//p' "$u"); break
+    fi
+  done
+fi
+if [ -z "$data" ]; then
+  mem_kb=$(awk '/MemTotal/ {print $2}' /proc/meminfo)
+  size_mb=$(( mem_kb / 1024 / 2 )); [ "$size_mb" -gt 8192 ] && size_mb=8192
+  mkdir -p /run/live && mount -t tmpfs -o size=${size_mb}m tmpfs /run/live
+  truncate -s ${size_mb}M /run/live/userdata.img
+  data=$(losetup -f) && losetup "$data" /run/live/userdata.img
+  log "live session: ${size_mb} MB of RAM for apps and data"
+fi
+ln -sf "$data" /dev/block/by-name/userdata
+
+# 4. What Android's first stage would have done, then hand over.
+for d in mnt mnt/vendor mnt/product debug_ramdisk second_stage_resources; do
+  mount -t tmpfs -o mode=0755,uid=0,gid=1000 tmpfs /android/$d 2>/dev/null
+done
+mount --move /dev /android/dev
+mkdir -p /android/dev/pts /android/dev/socket
+mount -t devpts devpts /android/dev/pts
+mount --move /sys /android/sys
+mount -t selinuxfs selinuxfs /android/sys/fs/selinux
+umount /proc
+
+has larkspur.debug=1 && setsid cttyhack sh
+exec switch_root /android /system/bin/init selinux_setup

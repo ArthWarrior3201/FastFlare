@@ -1,0 +1,34 @@
+# larkspur-tune: reads the hardware, sets up zram and memory knobs, publishes
+# the RAM class. Runs once from init in early-init.
+type larkspur_tune, domain, coredomain;
+type larkspur_tune_exec, system_file_type, exec_type, file_type;
+init_daemon_domain(larkspur_tune)
+
+# Shell + toybox to run the script.
+allow larkspur_tune shell_exec:file rx_file_perms;
+allow larkspur_tune toolbox_exec:file rx_file_perms;
+allow larkspur_tune system_file:file rx_file_perms;
+
+# Read hardware facts.
+allow larkspur_tune proc_meminfo:file r_file_perms;
+allow larkspur_tune proc_swaps:file r_file_perms;
+r_dir_file(larkspur_tune, sysfs)
+allow larkspur_tune proc:file r_file_perms;
+
+# Memory and storage knobs.
+allow larkspur_tune proc_vm:file rw_file_perms;
+allow larkspur_tune sysfs_zram:dir search;
+allow larkspur_tune sysfs_zram:file rw_file_perms;
+allow larkspur_tune sysfs_lru_gen_enabled:file rw_file_perms;
+allow larkspur_tune sysfs:file w_file_perms;
+allow larkspur_tune ram_device:blk_file rw_file_perms;
+allow larkspur_tune swap_block_device:blk_file rw_file_perms;
+allow larkspur_tune self:global_capability_class_set sys_admin;
+allow larkspur_tune kmsg_device:chr_file w_file_perms;
+
+set_prop(larkspur_tune, larkspur_tune_prop)
+r_dir_file(larkspur_tune, sysfs_tpm)
+
+# Every app may read the hardware class and build settings (no secrets in them).
+get_prop(appdomain, larkspur_tune_prop)
+get_prop(appdomain, larkspur_config_prop)

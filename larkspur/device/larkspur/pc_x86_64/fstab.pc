@@ -1,0 +1,5 @@
+# system and vendor are mounted by the initrd (they live as files on the .iso
+# or on the installed boot partition). Android mounts and encrypts /data here.
+# <src>                        <mnt>   <type>  <mnt_flags>                                   <fs_mgr_flags>
+/dev/block/by-name/userdata    /data   ext4    noatime,nosuid,nodev,noauto_da_alloc,errors=panic  wait,check,formattable,quota,reservedsize=128M,fileencryption=aes-256-xts:aes-256-cts:v2
+/dev/block/zram0               none    swap    defaults                                       zramsize=60%,max_comp_streams=4

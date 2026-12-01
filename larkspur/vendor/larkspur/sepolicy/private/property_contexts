@@ -1,0 +1,4 @@
+ro.larkspur.ram_class   u:object_r:larkspur_tune_prop:s0 exact string
+ro.larkspur.ram_mb      u:object_r:larkspur_tune_prop:s0 exact int
+ro.larkspur.tpm         u:object_r:larkspur_tune_prop:s0 exact int
+ro.larkspur.            u:object_r:larkspur_config_prop:s0 prefix

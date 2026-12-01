@@ -1,0 +1,82 @@
+# Larkspur system services and per-hardware tuning.
+
+service larkspur_tune /system_ext/bin/larkspur-tune
+    class core
+    user root
+    group root system
+    oneshot
+    disabled
+
+on early-init
+    # Decide the hardware class before anything else starts.
+    exec_start larkspur_tune
+    # Kernel hardening: hide kernel pointers and logs from apps.
+    write /proc/sys/kernel/kptr_restrict 2
+    write /proc/sys/kernel/dmesg_restrict 1
+    write /proc/sys/kernel/perf_event_paranoid 3
+    write /proc/sys/net/core/bpf_jit_harden 2
+
+# ---------------------------------------------------------------------------
+# go: 2 GB and below. Android Go-style memory rules.
+on property:ro.larkspur.ram_class=go
+    setprop ro.config.low_ram true
+    setprop dalvik.vm.heapstartsize 4m
+    setprop dalvik.vm.heapgrowthlimit 96m
+    setprop dalvik.vm.heapsize 192m
+    setprop dalvik.vm.heaptargetutilization 0.75
+    setprop dalvik.vm.heapminfree 512k
+    setprop dalvik.vm.heapmaxfree 4m
+    setprop dalvik.vm.dex2oat-threads 2
+    setprop dalvik.vm.madvise.vdexfile.size 31457280
+    setprop dalvik.vm.madvise.odexfile.size 31457280
+    setprop dalvik.vm.madvise.artfile.size 0
+    setprop ro.lmk.use_minfree_levels false
+    setprop ro.lmk.use_psi true
+    setprop ro.lmk.critical_upgrade true
+    setprop ro.lmk.upgrade_pressure 40
+    setprop ro.lmk.downgrade_pressure 60
+    setprop ro.lmk.kill_heaviest_task false
+    setprop ro.lmk.thrashing_limit 30
+    setprop ro.lmk.thrashing_limit_decay 50
+    setprop ro.lmk.swap_free_low_percentage 20
+    setprop ro.surface_flinger.supports_background_blur 0
+    setprop ro.sf.blurs_are_expensive 1
+    setprop persist.sysui.disableblur 1
+    setprop ro.larkspur.effects reduced
+
+# lite: 3 GB / 4 cores and below. Normal Android, smaller footprint.
+on property:ro.larkspur.ram_class=lite
+    setprop dalvik.vm.heapstartsize 8m
+    setprop dalvik.vm.heapgrowthlimit 192m
+    setprop dalvik.vm.heapsize 384m
+    setprop dalvik.vm.heaptargetutilization 0.75
+    setprop dalvik.vm.heapminfree 512k
+    setprop dalvik.vm.heapmaxfree 8m
+    setprop dalvik.vm.dex2oat-threads 2
+    setprop ro.lmk.use_minfree_levels false
+    setprop ro.lmk.use_psi true
+    setprop ro.lmk.critical_upgrade true
+    setprop ro.lmk.upgrade_pressure 50
+    setprop ro.lmk.downgrade_pressure 80
+    setprop ro.lmk.kill_heaviest_task false
+    setprop ro.lmk.thrashing_limit 50
+    setprop ro.lmk.swap_free_low_percentage 15
+    setprop ro.surface_flinger.supports_background_blur 0
+    setprop ro.sf.blurs_are_expensive 1
+    setprop ro.larkspur.effects reduced
+
+# standard: plenty of RAM. Full effects (blur only where the GPU says it can).
+on property:ro.larkspur.ram_class=standard
+    setprop dalvik.vm.heapstartsize 8m
+    setprop dalvik.vm.heapgrowthlimit 256m
+    setprop dalvik.vm.heapsize 512m
+    setprop dalvik.vm.heaptargetutilization 0.75
+    setprop dalvik.vm.heapminfree 2m
+    setprop dalvik.vm.heapmaxfree 16m
+    setprop ro.lmk.use_psi true
+    setprop ro.lmk.kill_heaviest_task true
+    setprop ro.larkspur.effects full
+
+on boot
+    # Let lmkd pick up the class-specific ro.lmk.* values set above.
+    setprop lmkd.reinit 1

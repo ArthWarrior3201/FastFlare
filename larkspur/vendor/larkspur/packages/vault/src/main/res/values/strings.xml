@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Vault</string>
+    <string name="admin_label">Vault theft protection</string>
+    <string name="admin_description">Locks the phone when its SIM is removed or after repeated wrong unlock attempts.</string>
+</resources>

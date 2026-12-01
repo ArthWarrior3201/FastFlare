@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Maximal: big, soft, playful corners. -->
+    <dimen name="config_dialogCornerRadius">32dp</dimen>
+    <dimen name="config_bottomDialogCornerRadius">36dp</dimen>
+    <dimen name="config_buttonCornerRadius">28dp</dimen>
+    <dimen name="config_progressBarCornerRadius">1000dp</dimen>
+</resources>

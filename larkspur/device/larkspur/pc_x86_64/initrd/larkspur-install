@@ -1,0 +1,50 @@
+#!/bin/sh
+# Install Larkspur from the live media onto an internal disk (UEFI machines/VMs).
+# The whole target disk is erased. Layout:
+#   1  ESP       1 GiB  FAT32  boot loader, kernel, initrd, system.img, vendor.img
+#   2  userdata  rest          Android formats and encrypts this on first boot
+set -e
+SRC="$1"
+ID=$(cat /larkspur.id)
+
+echo
+echo "  Larkspur installer"
+echo "  ------------------"
+echo "  Disks:"
+for b in /sys/block/*; do
+  n=${b##*/}
+  case "$n" in loop*|ram*|sr*|zram*) continue;; esac
+  size_gb=$(( $(cat "$b/size") / 2097152 ))
+  model=$(cat "$b/device/model" 2>/dev/null | tr -s ' ')
+  echo "    /dev/$n  ${size_gb} GB  $model"
+done
+echo
+printf "  Install to which disk (e.g. /dev/sda)? "
+read -r disk
+[ -b "$disk" ] || { echo "  not a disk: $disk"; exit 1; }
+case "$disk" in *nvme*|*mmcblk*) p="${disk}p";; *) p="$disk";; esac
+printf "  EVERYTHING on %s will be erased. Type ERASE to continue: " "$disk"
+read -r ok
+[ "$ok" = ERASE ] || { echo "  cancelled"; exit 1; }
+
+echo "  partitioning..."
+sfdisk --wipe always "$disk" <<PARTS
+label: gpt
+size=1GiB, type=C12A7328-F81F-11D2-BA4B-00A0C93EC93B, name="${ID}-boot"
+type=0FC63DAF-8483-4772-8E79-3D69D8477DE4, name="userdata"
+PARTS
+sleep 2
+mdev -s 2>/dev/null || true
+mkfs.fat -F 32 -n LARKSPUR "${p}1"
+# Android formats and encrypts an all-zero userdata partition on first boot.
+dd if=/dev/zero of="${p}2" bs=1M count=16 2>/dev/null
+
+echo "  copying system (this takes a minute)..."
+mkdir -p /target && mount "${p}1" /target
+mkdir -p /target/EFI/BOOT
+cp "$SRC/EFI/larkspur/BOOTX64.EFI" /target/EFI/BOOT/BOOTX64.EFI
+cp "$SRC/kernel" "$SRC/initrd.img" "$SRC/system.img" "$SRC/vendor.img" "$SRC/larkspur.id" /target/
+sync
+umount /target
+echo "  done. Remove the install media and the computer will restart."
+sleep 3

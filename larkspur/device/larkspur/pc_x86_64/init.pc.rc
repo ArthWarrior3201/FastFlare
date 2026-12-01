@@ -1,0 +1,16 @@
+# Larkspur PC/VM vendor init.
+
+on early-init
+    # Drivers that need firmware (GPU, Wi-Fi, sound) are modules loaded here.
+    exec u:r:vendor_modprobe:s0 -- /vendor/bin/modprobe -a -d /vendor/lib/modules -b \
+        i915 amdgpu iwlwifi r8169 snd_hda_intel snd_hda_codec_realtek snd_hda_codec_hdmi
+    write /sys/block/zram0/comp_algorithm lz4
+
+on fs
+    mount_all /vendor/etc/fstab.pc
+    swapon_all /vendor/etc/fstab.pc
+
+on boot
+    # Big batteries are rare in VMs; keep the CPU governor responsive for touch.
+    write /sys/devices/system/cpu/cpufreq/policy0/scaling_governor schedutil
+    setprop ro.radio.noril yes

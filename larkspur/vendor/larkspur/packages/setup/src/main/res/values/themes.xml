@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Window colour matches the first Compose frame, so there is no flash. -->
+    <style name="Theme.Setup" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/setup_bg</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+        <item name="android:enforceNavigationBarContrast">false</item>
+    </style>
+    <color name="setup_bg">#F6F6F3</color>
+</resources>
