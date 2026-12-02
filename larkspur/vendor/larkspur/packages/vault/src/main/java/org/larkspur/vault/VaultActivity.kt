@@ -58,7 +58,7 @@ class VaultActivity : ComponentActivity() {
             val dark = isSystemInDarkTheme()
             MaterialTheme(colorScheme = if (dark) dynamicDarkColorScheme(ctx) else dynamicLightColorScheme(ctx)) {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-                    VaultScreen(status, newCode, ::onToggle, ::onLockdown, ::onNewCode, ::onTurnOff)
+                    VaultScreen(status, newCode, ::onToggle, ::onLockdown, ::onNewCode, ::onTurnOff, ::onAllowLocking)
                 }
             }
         }
@@ -110,6 +110,8 @@ class VaultActivity : ComponentActivity() {
         newCode = Vault.rotateRecoveryCode(this)?.let(RecoveryCode::format)
     }
 
+    private fun onAllowLocking() = startActivity(AdminRequest.intent(this))
+
     private fun onTurnOff() = withOwner("Turn off the Vault") { Vault.disable(this) }
 }
 
@@ -121,6 +123,7 @@ private fun VaultScreen(
     onLockdown: () -> Unit,
     onNewCode: () -> Unit,
     onTurnOff: () -> Unit,
+    onAllowLocking: () -> Unit,
 ) {
     val enrolled = s.getBoolean("enrolled")
     Column(
@@ -163,6 +166,10 @@ private fun VaultScreen(
                             Text("Write it down. The old code no longer works.", style = MaterialTheme.typography.bodySmall)
                         }
                     }
+                }
+                if (!s.getBoolean("adminActive")) {
+                    // Builds made from Google's prebuilt image can't switch this on silently.
+                    Button(onAllowLocking, Modifier.fillMaxWidth()) { Text("Allow Vault to lock the phone") }
                 }
                 Button(onLockdown, Modifier.fillMaxWidth()) { Text("Lock down now") }
                 if (s.getBoolean("frpArmed")) OutlinedButton(onNewCode, Modifier.fillMaxWidth()) { Text("Make a new recovery code") }

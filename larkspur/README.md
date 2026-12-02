@@ -1,6 +1,6 @@
 # Larkspur
 
-An Android 15 build that asks one question at first boot: do you want it **Minimal** or **Maximal**? It keeps your keys in the phone's security chip and stays smooth on phones with 2 GB of RAM.
+An Android build (16, on Google's official base) that asks one question at first boot: do you want it **Minimal** or **Maximal**? It keeps your keys in the phone's security chip and stays smooth on phones with 2 GB of RAM.
 
 ![Setup screens, Minimal and Maximal](docs/screens.jpg)
 ![Maximal in dark mode, the owner check after a factory reset, and the Vault](docs/screens-dark.jpg)
@@ -67,7 +67,40 @@ On every device:
 - Storage read-ahead is set to suit flash.
 - Apps are compiled with profile-guided compilation. SystemUI, the launcher and Settings are compiled fully ahead of time, and so is Setup, so first boot is smooth too.
 
+## Get it
+
+**Phones:** download `larkspur-<version>-gsi-arm64.zip` from this repo's [Releases](../../releases). Unzip it and follow `FLASHING.txt`. It works on Project Treble phones with an unlockable bootloader (most phones from 2019 on). Unlocking the bootloader erases the phone, and so does flashing.
+
 ## Make your own
+
+### Quick build: no compiling, any computer (or none)
+
+Larkspur can be added to **Google's official prebuilt Android image** (the AOSP Generic System Image) instead of compiling Android from source. Everything is checked along the way:
+
+- the download, against Google's published SHA-256;
+- the SELinux rules, compiled against the image's own policy with every safety check on;
+- the permission allowlist, generated from the image's own framework;
+- every file written into the image: size, owner, mode and SELinux label.
+
+The build takes about 2 minutes, around 10 GB of disk, and any amount of RAM:
+
+```sh
+scripts/repack-gsi.sh        # -> out/release/larkspur-1.0-gsi-arm64.zip
+```
+
+**With no computer at all:** edit `larkspur.conf` on GitHub. Then open **Actions → Larkspur image → Run workflow**, and download the result about 10 minutes later. To publish a release instead, push a tag such as `larkspur-v1.1`.
+
+Your apps are signed with **your own key**, created in `out/keys/` on the first build; back it up. On GitHub, store it as the secrets `LARKSPUR_KEYSTORE_B64` and `LARKSPUR_KEYSTORE_PASS` so every build uses the same key.
+
+**What the quick build gives up**, compared with a full source build:
+
+- **The base image is Google's.** You get Google's security patch level, and new patches arrive when Google publishes a new image (update `GSI_URL`/`GSI_SHA256`).
+- **Lockdown is weaker.** The apps aren't signed with the platform key, so a pulled SIM *locks the screen*, but fingerprint and face aren't switched off until the PIN is entered.
+- **Setup asks once for device admin.** The Vault can't switch itself on as a device admin, so setup asks you to tap **Allow** once.
+- **No icon shapes.** Google's image has no icon-shape overlays, so Minimal and Maximal differ by colour, corners, grid, wallpaper and motion, not icon shape.
+- **Verified boot stays off.** The image is flashed with verified boot disabled, as with every custom system image.
+
+### Full build from source
 
 Everything you would want to change is in **one file**, [`larkspur.conf`](larkspur.conf):
 
@@ -140,7 +173,8 @@ The apps, the boot tuner and the build tooling are tested; the full OS image has
 |---|---|
 | Setup, Style, Vault, hwsec apps | Compile (release APKs, R8), **25 unit tests** + **11 screenshot tests** pass |
 | `larkspur-tune`, config validation, low-memory build checks, `.iso` packaging | **62 shell tests** pass. `mkiso.sh` builds a real hybrid BIOS+UEFI ISO with the initrd and installer |
-| GSI product (`gsi_arm64`) | Written against AOSP 15 conventions; **not yet built** (needs the 350 GB machine above). Expect a few build fixes on the first run, mostly SELinux policy and property names |
+| Quick-build phone image (`repack-gsi.sh`) | **Built.** Android 16 (Dec 2025 patch) + Larkspur, all checks above pass. **Not yet booted on a phone**: please report what happens |
+| Source-build GSI product (`gsi_arm64`) | Written against AOSP 15 conventions; **not yet built** (needs the 350 GB machine above). Expect a few build fixes on the first run, mostly SELinux policy and property names |
 | PC/VM product (`pc_x86_64`) | **Experimental.** The initrd → Android hand-off and the mesa/drm_hwcomposer/minigbm vendor stack need bring-up on real hardware; QEMU with virtio is the reference |
 
 ## Roadmap

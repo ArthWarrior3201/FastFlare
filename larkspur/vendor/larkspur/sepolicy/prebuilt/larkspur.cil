@@ -1,0 +1,64 @@
+; Larkspur SELinux additions in compiled (CIL) form, for the prebuilt-image
+; route (scripts/repack-gsi.sh). Same rules as ../private/*.te, hand-expanded
+; and modelled on AOSP's own extra_free_kbytes service. Appended to
+; /system/etc/selinux/plat_sepolicy.cil; the phone compiles it at boot.
+
+; ---- types ------------------------------------------------------------------
+(type larkspur_tune)
+(typeattributeset domain (larkspur_tune))
+(typeattributeset coredomain (larkspur_tune))
+(type larkspur_tune_exec)
+(roletype object_r larkspur_tune_exec)
+(typeattributeset file_type (larkspur_tune_exec))
+(typeattributeset exec_type (larkspur_tune_exec))
+(typeattributeset system_file_type (larkspur_tune_exec))
+(type larkspur_tune_prop)
+(roletype object_r larkspur_tune_prop)
+(typeattributeset property_type (larkspur_tune_prop))
+(typeattributeset system_property_type (larkspur_tune_prop))
+(typeattributeset system_public_property_type (larkspur_tune_prop))
+(type larkspur_config_prop)
+(roletype object_r larkspur_config_prop)
+(typeattributeset property_type (larkspur_config_prop))
+(typeattributeset system_property_type (larkspur_config_prop))
+(typeattributeset system_public_property_type (larkspur_config_prop))
+
+; ---- init starts larkspur-tune in its own domain (init_daemon_domain) -------
+(allow init larkspur_tune_exec (file (read getattr map execute open)))
+(allow init larkspur_tune (process (transition)))
+(allow larkspur_tune larkspur_tune_exec (file (read getattr map execute open entrypoint)))
+(dontaudit init larkspur_tune (process (noatsecure)))
+(allow init larkspur_tune (process (siginh rlimitinh)))
+(typetransition init larkspur_tune_exec process larkspur_tune)
+
+; ---- running the script -------------------------------------------------------
+(allow larkspur_tune shell_exec (file (ioctl read getattr lock map execute open execute_no_trans)))
+(allow larkspur_tune toolbox_exec (file (ioctl read getattr lock map execute open execute_no_trans)))
+(allow larkspur_tune system_file (file (read getattr map execute open execute_no_trans)))
+
+; ---- reading the hardware ---------------------------------------------------------
+(allow larkspur_tune proc_meminfo (file (read getattr open)))
+(allow larkspur_tune proc_cpuinfo (file (read getattr open)))
+(allow larkspur_tune proc_swaps (file (read getattr open)))
+; /sys/block/zram0 is a symlink in plain sysfs; AOSP forbids reading other
+; plain sysfs files, so TPM detection (PCs only) is not available here.
+(allow larkspur_tune sysfs (dir (search getattr)))
+(allow larkspur_tune sysfs (lnk_file (read getattr)))
+(allow larkspur_tune sysfs_devices_block (dir (search getattr)))
+(allow larkspur_tune kmsg_device (chr_file (write getattr open)))
+
+; ---- zram (only when the vendor did not set up swap) --------------------------------
+(allow larkspur_tune sysfs_zram (dir (search getattr)))
+(allow larkspur_tune sysfs_zram (file (read write getattr open)))
+(allow larkspur_tune swap_block_device (blk_file (read write getattr open ioctl)))
+(allow larkspur_tune self (capability (sys_admin)))
+
+; ---- publishing the class -----------------------------------------------------------
+(allow larkspur_tune property_socket (sock_file (write)))
+(allow larkspur_tune init (unix_stream_socket (connectto)))
+(allow larkspur_tune larkspur_tune_prop (property_service (set)))
+(allow larkspur_tune larkspur_tune_prop (file (read getattr map open)))
+
+; Everyone may read the hardware class and the build settings (no secrets).
+(allow domain larkspur_tune_prop (file (read getattr map open)))
+(allow domain larkspur_config_prop (file (read getattr map open)))

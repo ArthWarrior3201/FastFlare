@@ -137,6 +137,7 @@ private fun SetupFlow(m: SetupModel, activity: Activity) {
                     onTurnOn = m::turnOnVault,
                     onSetLock = { launcher.launch(Intent(DevicePolicyManager.ACTION_SET_NEW_PASSWORD)) },
                     primary = next, secondary = back,
+                    onAllowLocking = { launcher.launch(adminRequest()) },
                 )
                 Step.RECOVERY -> RecoveryScreen(m.recoveryCode.orEmpty(), primary = next)
                 Step.DONE -> DoneScreen(m.look, m.applying) { m.applyAndFinish { Finisher.finish(activity) } }
@@ -158,6 +159,17 @@ private fun SetupFlow(m: SetupModel, activity: Activity) {
         )
     }
 }
+
+/** The system "activate device admin" screen for the Vault (see vault/AdminRequest.kt). */
+private fun adminRequest() = Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN)
+    .putExtra(
+        DevicePolicyManager.EXTRA_DEVICE_ADMIN,
+        android.content.ComponentName("org.larkspur.vault", "org.larkspur.vault.AdminReceiver"),
+    )
+    .putExtra(
+        DevicePolicyManager.EXTRA_ADD_EXPLANATION,
+        "Lets the Vault lock the screen when the SIM is pulled or after too many wrong PINs.",
+    )
 
 /** Forward slides in from the end, back from the start; weak devices just cross-fade. */
 private fun stepTransition(forward: Boolean, effects: Boolean): ContentTransform {

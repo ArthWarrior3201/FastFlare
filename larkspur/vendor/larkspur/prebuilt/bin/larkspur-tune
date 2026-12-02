@@ -8,7 +8,7 @@
 #   lite      <= LITE_RAM_MB (3 GB)   or <= 4 CPU cores: small heaps, no blur
 #   standard  everything else
 # larkspur.rc reacts to that property with the matching settings. This script
-# only does what init rc cannot: read the hardware and set up swap/memory.
+# only does what init rc cannot: read the hardware and size zram.
 #
 # For testing on a normal Linux machine:
 #   LARKSPUR_ROOTFS=/tmp/fake LARKSPUR_DRY_RUN=1 sh larkspur-tune
@@ -56,22 +56,13 @@ if [ -e "$ROOT/sys/block/zram0/disksize" ] && [ "$(wc -l < "$ROOT/proc/swaps")" 
     mkswap /dev/block/zram0 >/dev/null 2>&1 && swapon /dev/block/zram0 >/dev/null 2>&1
   fi
 fi
-wr 0 /proc/sys/vm/page-cluster              # zram: read one page at a time
-wr 100 /proc/sys/vm/swappiness
-wr y /sys/kernel/mm/lru_gen/enabled         # multi-gen LRU (kernel 6.1+): fewer stalls
-wr 1000 /sys/kernel/mm/lru_gen/min_ttl_ms   # keep the working set, avoid thrashing
-[ "$class" != standard ] && wr 4096 /proc/sys/vm/extra_free_kbytes
-
-# ---- Storage: modest read-ahead suits flash ----------------------------------
-for q in "$ROOT"/sys/block/*/queue/read_ahead_kb; do
-  [ -e "$q" ] || continue
-  case "$q" in */loop*|*/ram*|*/zram*) continue;; esac
-  wr 128 "${q#"$ROOT"}"
-done
+# page-cluster, swappiness and MGLRU are written by larkspur.rc (init may
+# write them; this script deliberately has as few permissions as possible).
 
 # ---- Security chip: report a TPM 2.0 if the kernel found one (PCs/VMs) -------
-tpm=0
-[ -r "$ROOT/sys/class/tpm/tpm0/tpm_version_major" ] && tpm=$(cat "$ROOT/sys/class/tpm/tpm0/tpm_version_major")
+# (On phones SELinux hides this file; they have no TPM anyway.)
+tpm=$(cat "$ROOT/sys/class/tpm/tpm0/tpm_version_major" 2>/dev/null)
+case "$tpm" in 1|2) ;; *) tpm=0;; esac
 setp ro.larkspur.tpm "$tpm"
 
 setp ro.larkspur.ram_class "$class"

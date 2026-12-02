@@ -42,6 +42,7 @@ object Vault {
             putBoolean("failedUnlockLockdown", store.failedUnlockLockdown)
             putBoolean("frpSupported", Hidden.frpSupported(context))
             putBoolean("frpArmed", store.frpArmed)
+            putBoolean("adminActive", context.getSystemService(DevicePolicyManager::class.java).isAdminActive(admin(context)))
         }
     }
 

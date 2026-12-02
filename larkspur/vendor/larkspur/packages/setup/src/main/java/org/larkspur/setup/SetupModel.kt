@@ -23,7 +23,7 @@ sealed interface VaultUi {
     data class NeedsLock(val chip: String) : VaultUi
     data class Ready(val chip: String, val bootWarning: Boolean) : VaultUi
     data object Enrolling : VaultUi
-    data class On(val chip: String) : VaultUi
+    data class On(val chip: String, val canLock: Boolean = true) : VaultUi
     data class Failed(val why: String) : VaultUi
 }
 
@@ -90,12 +90,12 @@ class SetupModel(app: Application) : AndroidViewModel(app) {
 
     fun refresh() {
         screenLocked = ctx.getSystemService(KeyguardManager::class.java).isDeviceSecure
-        if (vaultUi is VaultUi.Enrolling || vaultUi is VaultUi.On) return
+        if (vaultUi is VaultUi.Enrolling) return
         viewModelScope.launch {
             val s = withContext(Dispatchers.Default) { vault.status() }
             vaultUi = when {
                 s == null -> VaultUi.NoChip(false)
-                s.getBoolean("enrolled") -> VaultUi.On(s.getString("chipLabel").orEmpty())
+                s.getBoolean("enrolled") -> VaultUi.On(s.getString("chipLabel").orEmpty(), s.getBoolean("adminActive"))
                 !s.getBoolean("available") -> VaultUi.NoChip(s.getBoolean("tpmPresent"))
                 !s.getBoolean("screenLock") -> VaultUi.NeedsLock(s.getString("chipLabel").orEmpty())
                 else -> VaultUi.Ready(s.getString("chipLabel").orEmpty(), s.getBoolean("bootWarning"))
@@ -120,13 +120,14 @@ class SetupModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             val r = withContext(Dispatchers.Default) { vault.enroll() }
             if (r?.getBoolean("ok") == true) {
-                val chip = (vault.status()?.getString("chipLabel")).orEmpty()
-                vaultUi = VaultUi.On(chip)
+                val s = vault.status()
+                vaultUi = VaultUi.On(s?.getString("chipLabel").orEmpty(), s?.getBoolean("adminActive") == true)
                 if (r.getBoolean("frpArmed")) {
                     recoveryCode = r.getString("recoveryCode")
                     steps = Flow.steps(FlowInput(defaultStyle, ownerCheckNeeded = false, recoveryCodeToShow = true))
                 }
-                next()
+                // Stay on the Vault page if it still needs the one-tap permission.
+                if ((vaultUi as VaultUi.On).canLock) next()
             } else {
                 vaultUi = VaultUi.Failed(r?.getString("reason") ?: "The Vault app did not answer.")
             }

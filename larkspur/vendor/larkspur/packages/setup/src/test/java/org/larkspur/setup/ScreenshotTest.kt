@@ -80,5 +80,9 @@ class ScreenshotTest {
         VerifyOwnerScreen(OwnerCheck(canUsePreviousLock = true, canUseCode = true), {}, {})
     }
 
+    @Test fun vaultNeedsLockPermission() = shot("12_vault_allow_locking_minimal", Look.MINIMAL) {
+        VaultScreen(VaultUi.On("Secure element (StrongBox)", canLock = false), {}, {}, next, back)
+    }
+
     @Test fun doneMaximal() = shot("11_done_maximal", Look.MAXIMAL) { DoneScreen(Look.MAXIMAL, false) {} }
 }

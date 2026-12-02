@@ -21,6 +21,15 @@ object Finisher {
             PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
             PackageManager.DONT_KILL_APP,
         )
+        // AOSP's stub setup (present when built from Google's image) would
+        // otherwise flash up once as the home screen.
+        runCatching {
+            activity.packageManager.setComponentEnabledSetting(
+                ComponentName("com.android.provision", "com.android.provision.DefaultActivity"),
+                PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+                PackageManager.DONT_KILL_APP,
+            )
+        }
         activity.startActivity(
             Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
         )

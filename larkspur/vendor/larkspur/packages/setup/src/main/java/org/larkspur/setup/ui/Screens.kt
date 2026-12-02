@@ -256,7 +256,14 @@ fun LockScreen(secure: Boolean, onSetLock: () -> Unit, primary: PageAction, seco
 // Vault
 
 @Composable
-fun VaultScreen(state: VaultUi, onTurnOn: () -> Unit, onSetLock: () -> Unit, primary: PageAction, secondary: PageAction?) {
+fun VaultScreen(
+    state: VaultUi,
+    onTurnOn: () -> Unit,
+    onSetLock: () -> Unit,
+    primary: PageAction,
+    secondary: PageAction?,
+    onAllowLocking: () -> Unit = {},
+) {
     val d = Lark.d
     when (state) {
         VaultUi.Checking, VaultUi.Enrolling -> SetupPage(
@@ -308,9 +315,17 @@ fun VaultScreen(state: VaultUi, onTurnOn: () -> Unit, onSetLock: () -> Unit, pri
         }
         is VaultUi.On -> SetupPage(
             title = "Vault is on",
-            body = "Protected by your ${state.chip.lowercaseFirst()}.",
+            body = "Protected by your ${state.chip.lowercaseFirst()}." +
+                if (state.canLock) "" else " One last thing: allow it to lock the screen.",
             primary = primary,
-        ) { StatusRow(true, "Theft protection active") }
+        ) {
+            StatusRow(true, "Keys created in the chip")
+            StatusRow(state.canLock, if (state.canLock) "Allowed to lock the phone" else "Not yet allowed to lock the phone")
+            if (!state.canLock) {
+                Spacer(Modifier.height(16.dp))
+                OutlineAction("Allow Vault to lock the phone", onClick = onAllowLocking)
+            }
+        }
         is VaultUi.Failed -> SetupPage(
             title = "Vault couldn't start",
             body = "Something went wrong (${state.why}). You can turn it on later from the Vault app.",

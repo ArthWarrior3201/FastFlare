@@ -72,9 +72,9 @@ expect_class "8 GB VM with 2 vCPUs" 8000000 2 lite
 
 o=$(tune "$(fake 3774873 8)")
 echo "$o" | grep -q 'write lz4 > /sys/block/zram0/comp_algorithm' && ok "sets up zram with lz4 when there is no swap" || bad "sets up zram with lz4" "$o"
-echo "$o" | grep -q 'write 0 > /proc/sys/vm/page-cluster' && ok "zram-friendly page-cluster" || bad "page-cluster" "$o"
-echo "$o" | grep -q 'write y > /sys/kernel/mm/lru_gen/enabled' && ok "turns on multi-gen LRU" || bad "MGLRU" "$o"
-echo "$o" | grep -q 'write 128 > /sys/block/sda/queue/read_ahead_kb' && ok "tunes read-ahead" || bad "read-ahead" "$o"
+check "init sets zram-friendly page-cluster" grep -q 'write /proc/sys/vm/page-cluster 0' "$ROOT/vendor/larkspur/prebuilt/etc/init/larkspur.rc"
+check "init turns on multi-gen LRU" grep -q 'write /sys/kernel/mm/lru_gen/enabled y' "$ROOT/vendor/larkspur/prebuilt/etc/init/larkspur.rc"
+echo "$o" | grep -q '/proc/sys\|lru_gen\|read_ahead' && bad "tuner writes only zram (least privilege)" "$o" || ok "tuner writes only zram (least privilege)"
 size=$(echo "$o" | sed -n 's|^write \([0-9]*\) > /sys/block/zram0/disksize|\1|p')
 [ "$size" = $((3774873 * 60 / 100 * 1024)) ] && ok "zram is 60% of RAM" || bad "zram is 60% of RAM (got $size)"
 o=$(tune "$(fake 3774873 8 "" swap)")
