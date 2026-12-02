@@ -1,0 +1,29 @@
+# deepx-tune: reads RAM/CPU, sizes zram if the vendor did not, publishes
+# the hardware class. Runs once from init in early-init. Kept to the same
+# minimal rules as prebuilt/deepx.cil (verified against AOSP's neverallows).
+type deepx_tune, domain, coredomain;
+type deepx_tune_exec, system_file_type, exec_type, file_type;
+init_daemon_domain(deepx_tune)
+
+allow deepx_tune shell_exec:file rx_file_perms;
+allow deepx_tune toolbox_exec:file rx_file_perms;
+allow deepx_tune system_file:file rx_file_perms;
+
+allow deepx_tune proc_meminfo:file r_file_perms;
+allow deepx_tune proc_cpuinfo:file r_file_perms;
+allow deepx_tune proc_swaps:file r_file_perms;
+allow deepx_tune kmsg_device:chr_file w_file_perms;
+
+allow deepx_tune sysfs:dir search;
+allow deepx_tune sysfs:lnk_file read;
+allow deepx_tune sysfs_devices_block:dir search;
+allow deepx_tune sysfs_zram:dir search;
+allow deepx_tune sysfs_zram:file rw_file_perms;
+allow deepx_tune swap_block_device:blk_file rw_file_perms;
+allow deepx_tune self:global_capability_class_set sys_admin;
+
+set_prop(deepx_tune, deepx_tune_prop)
+
+# Every process may read the hardware class and build settings (no secrets).
+get_prop(domain, deepx_tune_prop)
+get_prop(domain, deepx_config_prop)

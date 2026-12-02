@@ -1,0 +1,3 @@
+ro.deepx.ram_class   u:object_r:deepx_tune_prop:s0 exact string
+ro.deepx.ram_mb      u:object_r:deepx_tune_prop:s0 exact int
+ro.deepx.            u:object_r:deepx_config_prop:s0 prefix

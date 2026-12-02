@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Switched on/off at runtime by Setup and the Style app (category org.deepx.style). -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="org.deepx.overlay.style.minimal">
+    <overlay android:targetPackage="android" android:category="org.deepx.style" />
+    <application android:label="Minimal style" android:hasCode="false" />
+</manifest>

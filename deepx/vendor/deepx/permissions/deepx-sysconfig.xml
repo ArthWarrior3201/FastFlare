@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Keep the Vault running and exempt from background restrictions: it must
+     be able to react to a SIM being pulled while the phone is asleep. -->
+<config>
+    <allow-in-power-save package="org.deepx.vault"/>
+    <allow-in-data-usage-save package="org.deepx.vault"/>
+</config>

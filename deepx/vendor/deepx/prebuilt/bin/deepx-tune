@@ -1,0 +1,64 @@
+#!/system/bin/sh
+# DeepX boot-time tuner. Runs once, very early (before zygote), and sizes
+# the system for the hardware it finds, so one image runs well on a 2 GB
+# phone from 2018 and on a 12 GB flagship.
+#
+# It decides a class and publishes it as ro.deepx.ram_class:
+#   go        <= 2 GB RAM            Android Go-style limits, low_ram mode
+#   lite      <= LITE_RAM_MB (3 GB)   or <= 4 CPU cores: small heaps, no blur
+#   standard  everything else
+# deepx.rc reacts to that property with the matching settings. This script
+# only does what init rc cannot: read the hardware and size zram.
+#
+# For testing on a normal Linux machine:
+#   DEEPX_ROOTFS=/tmp/fake DEEPX_DRY_RUN=1 sh deepx-tune
+
+ROOT="${DEEPX_ROOTFS:-}"
+DRY="${DEEPX_DRY_RUN:-0}"
+
+getprop_or() { v=$(getprop "$1" 2>/dev/null); [ -n "$v" ] && echo "$v" || echo "$2"; }
+setp() { if [ "$DRY" = 1 ]; then echo "setprop $1 $2"; else setprop "$1" "$2"; fi; }
+wr() {  # wr <value> <file>: write if the file exists
+  [ -e "$ROOT$2" ] || return 0
+  if [ "$DRY" = 1 ]; then echo "write $1 > $2"; else echo "$1" > "$ROOT$2" 2>/dev/null; fi
+}
+
+mem_kb=$(awk '/^MemTotal:/ {print $2}' "$ROOT/proc/meminfo")
+mem_mb=$(( mem_kb / 1024 ))
+cores=$(grep -c '^processor' "$ROOT/proc/cpuinfo")
+[ "$cores" -gt 0 ] 2>/dev/null || cores=1
+lite_mb=$(getprop_or ro.deepx.lite_ram_mb 3072)
+zram_pct=$(getprop_or ro.deepx.zram_percent 60)
+
+# The kernel reserves memory for itself and the modem, so a "3 GB" phone shows
+# ~2.7-2.9 GB. Round up to the next size phones are actually sold with.
+marketed_mb=$mem_mb
+for size in 1024 1536 2048 3072 4096 6144 8192 12288 16384 24576 32768; do
+  if [ "$mem_mb" -le "$size" ]; then marketed_mb=$size; break; fi
+done
+if [ "$marketed_mb" -le 2048 ]; then
+  class=go
+elif [ "$marketed_mb" -le "$lite_mb" ] || [ "$cores" -le 4 ]; then
+  class=lite
+else
+  class=standard
+fi
+
+# ---- Memory: zram + MGLRU ---------------------------------------------------
+# Only when the device has not set up swap itself (most vendors do it in fstab).
+if [ -e "$ROOT/sys/block/zram0/disksize" ] && [ "$(wc -l < "$ROOT/proc/swaps")" -le 1 ]; then
+  [ "$class" = go ] && zram_pct=$(( zram_pct + 20 ))
+  zram_bytes=$(( mem_kb * zram_pct / 100 * 1024 ))
+  # lz4 is the cheapest on old CPUs; fall back to the kernel default.
+  grep -q lz4 "$ROOT/sys/block/zram0/comp_algorithm" 2>/dev/null && wr lz4 /sys/block/zram0/comp_algorithm
+  wr "$zram_bytes" /sys/block/zram0/disksize
+  if [ "$DRY" = 1 ]; then echo "mkswap+swapon /dev/block/zram0"; else
+    mkswap /dev/block/zram0 >/dev/null 2>&1 && swapon /dev/block/zram0 >/dev/null 2>&1
+  fi
+fi
+# page-cluster, swappiness and MGLRU are written by deepx.rc (init may
+# write them; this script deliberately has as few permissions as possible).
+
+setp ro.deepx.ram_class "$class"
+setp ro.deepx.ram_mb "$mem_mb"
+echo "deepx-tune: ${mem_mb} MB RAM, ${cores} cores -> $class" > "$ROOT/dev/kmsg" 2>/dev/null || true

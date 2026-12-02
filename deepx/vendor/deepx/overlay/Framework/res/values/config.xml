@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The Vault owns the factory-reset-protection partition: only it may
+         write the record that makes a reset phone ask for its owner. -->
+    <string name="config_persistentDataPackageName" translatable="false">org.deepx.vault</string>
+</resources>

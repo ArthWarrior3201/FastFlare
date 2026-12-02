@@ -1,7 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <string name="app_name">Setup</string>
-    <string name="style_app_name">Style</string>
-    <!-- Fallback only; the real name comes from ro.larkspur.name (larkspur.conf). -->
-    <string name="default_os_name" translatable="false">Larkspur</string>
-</resources>

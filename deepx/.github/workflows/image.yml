@@ -1,0 +1,59 @@
+# Builds the DeepX phone image on GitHub's servers (no PC needed):
+# Google's prebuilt Android image + DeepX, ~10 minutes.
+#
+# Run it: Actions tab -> "DeepX image" -> Run workflow, or push a tag
+# named deepx-v* (e.g. deepx-v1.1). A tag also publishes a release.
+#
+# Optional repository secrets, so every build is signed with the same key
+# (needed to update the apps without wiping the phone):
+#   DEEPX_KEYSTORE_B64   base64 of a PKCS12 keystore (alias "deepx")
+#   DEEPX_KEYSTORE_PASS  its password
+name: DeepX image
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["deepx-v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  gsi:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "21" }
+      - name: Host tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y e2fsprogs secilc zip unzip
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0" >/dev/null
+      - name: Signing key
+        env:
+          KS_B64: ${{ secrets.DEEPX_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KS_B64" ]; then
+            echo "$KS_B64" | base64 -d > "$RUNNER_TEMP/deepx.p12"
+            echo "DEEPX_KEYSTORE=$RUNNER_TEMP/deepx.p12" >> "$GITHUB_ENV"
+          else
+            echo "::warning::No DEEPX_KEYSTORE_B64 secret: this build uses a one-off key."
+          fi
+      - name: Build
+        env:
+          DEEPX_KEYSTORE_PASS: ${{ secrets.DEEPX_KEYSTORE_PASS }}
+        run: scripts/repack-gsi.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: deepx-gsi-arm64
+          path: out/release/*
+          compression-level: 0
+      - name: Release
+        if: startsWith(github.ref, 'refs/tags/deepx-v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" out/release/* --prerelease \
+            --title "DeepX ${GITHUB_REF_NAME#deepx-v} (phone image)" \
+            --notes "Built from Google's official AOSP GSI + DeepX. Untested on hardware; see README.md before flashing."

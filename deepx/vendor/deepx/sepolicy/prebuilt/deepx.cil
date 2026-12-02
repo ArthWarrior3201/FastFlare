@@ -1,0 +1,63 @@
+; DeepX SELinux additions in compiled (CIL) form, for the prebuilt-image
+; route (scripts/repack-gsi.sh). Same rules as ../private/*.te, hand-expanded
+; and modelled on AOSP's own extra_free_kbytes service. Appended to
+; /system/etc/selinux/plat_sepolicy.cil; the phone compiles it at boot.
+
+; ---- types ------------------------------------------------------------------
+(type deepx_tune)
+(typeattributeset domain (deepx_tune))
+(typeattributeset coredomain (deepx_tune))
+(type deepx_tune_exec)
+(roletype object_r deepx_tune_exec)
+(typeattributeset file_type (deepx_tune_exec))
+(typeattributeset exec_type (deepx_tune_exec))
+(typeattributeset system_file_type (deepx_tune_exec))
+(type deepx_tune_prop)
+(roletype object_r deepx_tune_prop)
+(typeattributeset property_type (deepx_tune_prop))
+(typeattributeset system_property_type (deepx_tune_prop))
+(typeattributeset system_public_property_type (deepx_tune_prop))
+(type deepx_config_prop)
+(roletype object_r deepx_config_prop)
+(typeattributeset property_type (deepx_config_prop))
+(typeattributeset system_property_type (deepx_config_prop))
+(typeattributeset system_public_property_type (deepx_config_prop))
+
+; ---- init starts deepx-tune in its own domain (init_daemon_domain) -------
+(allow init deepx_tune_exec (file (read getattr map execute open)))
+(allow init deepx_tune (process (transition)))
+(allow deepx_tune deepx_tune_exec (file (read getattr map execute open entrypoint)))
+(dontaudit init deepx_tune (process (noatsecure)))
+(allow init deepx_tune (process (siginh rlimitinh)))
+(typetransition init deepx_tune_exec process deepx_tune)
+
+; ---- running the script -------------------------------------------------------
+(allow deepx_tune shell_exec (file (ioctl read getattr lock map execute open execute_no_trans)))
+(allow deepx_tune toolbox_exec (file (ioctl read getattr lock map execute open execute_no_trans)))
+(allow deepx_tune system_file (file (read getattr map execute open execute_no_trans)))
+
+; ---- reading the hardware ---------------------------------------------------------
+(allow deepx_tune proc_meminfo (file (read getattr open)))
+(allow deepx_tune proc_cpuinfo (file (read getattr open)))
+(allow deepx_tune proc_swaps (file (read getattr open)))
+; /sys/block/zram0 is a symlink in plain sysfs.
+(allow deepx_tune sysfs (dir (search getattr)))
+(allow deepx_tune sysfs (lnk_file (read getattr)))
+(allow deepx_tune sysfs_devices_block (dir (search getattr)))
+(allow deepx_tune kmsg_device (chr_file (write getattr open)))
+
+; ---- zram (only when the vendor did not set up swap) --------------------------------
+(allow deepx_tune sysfs_zram (dir (search getattr)))
+(allow deepx_tune sysfs_zram (file (read write getattr open)))
+(allow deepx_tune swap_block_device (blk_file (read write getattr open ioctl)))
+(allow deepx_tune self (capability (sys_admin)))
+
+; ---- publishing the class -----------------------------------------------------------
+(allow deepx_tune property_socket (sock_file (write)))
+(allow deepx_tune init (unix_stream_socket (connectto)))
+(allow deepx_tune deepx_tune_prop (property_service (set)))
+(allow deepx_tune deepx_tune_prop (file (read getattr map open)))
+
+; Everyone may read the hardware class and the build settings (no secrets).
+(allow domain deepx_tune_prop (file (read getattr map open)))
+(allow domain deepx_config_prop (file (read getattr map open)))

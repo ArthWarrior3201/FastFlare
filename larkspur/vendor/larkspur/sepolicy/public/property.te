@@ -1,4 +1,0 @@
-# ro.larkspur.ram_class / ram_mb / tpm: written once at boot by larkspur-tune.
-system_public_prop(larkspur_tune_prop)
-# ro.larkspur.* from larkspur.conf (name, style, accents, security settings).
-system_public_prop(larkspur_config_prop)

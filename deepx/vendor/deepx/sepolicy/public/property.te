@@ -1,0 +1,4 @@
+# ro.deepx.ram_class / ram_mb: written once at boot by deepx-tune.
+system_public_prop(deepx_tune_prop)
+# ro.deepx.* from deepx.conf (name, style, accents, security settings).
+system_public_prop(deepx_config_prop)
