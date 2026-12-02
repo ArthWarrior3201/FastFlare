@@ -19,7 +19,7 @@ if [ ! -d "$K/.git" ]; then
   git clone --depth=1 -b "$BRANCH" https://android.googlesource.com/kernel/common "$K"
 fi
 cd "$K"
-MK=(make -j"$(nproc)" ARCH=x86_64 LLVM=1 LLVM_IAS=1 O="$K/out")
+MK=(make -j"$(build_jobs)" ARCH=x86_64 LLVM=1 LLVM_IAS=1 O="$K/out")
 "${MK[@]}" gki_defconfig
 scripts/kconfig/merge_config.sh -m -O "$K/out" "$K/out/.config" "$D/kernel/larkspur_pc.config"
 "${MK[@]}" olddefconfig

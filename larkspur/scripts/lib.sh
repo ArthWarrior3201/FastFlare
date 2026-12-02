@@ -40,3 +40,45 @@ load_conf() {
 
 # Where the AOSP checkout lives. Override with AOSP_DIR=/big/disk/aosp.
 aosp_dir() { echo "${AOSP_DIR:-$LARKSPUR_ROOT/out/aosp}"; }
+
+# ---- Low-memory builds (16 GB machines, WSL) ----------------------------------
+# Each parallel compile/link job can take ~2.5 GB at its peak, so on small
+# machines fewer jobs is *faster*: running out of RAM stalls everything.
+# Override with JOBS=n.
+ram_gb()  { awk '/^MemTotal:/ {print int($2/1048576 + 0.5)}' "${LARKSPUR_MEMINFO:-/proc/meminfo}"; }
+swap_gb() { awk '/^SwapTotal:/ {print int($2/1048576 + 0.5)}' "${LARKSPUR_MEMINFO:-/proc/meminfo}"; }
+build_jobs() {
+  if [ -n "${JOBS:-}" ]; then echo "$JOBS"; return; fi
+  local cpus="${LARKSPUR_NPROC:-$(nproc)}" by_ram=$(( $(ram_gb) * 2 / 5 ))
+  [ "$by_ram" -ge 2 ] || by_ram=2
+  [ "$by_ram" -lt "$cpus" ] && echo "$by_ram" || echo "$cpus"
+}
+is_wsl() { grep -qi microsoft /proc/version 2>/dev/null; }
+
+# Stop early, with the fix, instead of failing hours into a build.
+check_build_machine() {
+  local dir="$1" ram swap
+  ram=$(ram_gb); swap=$(swap_gb)
+  if is_wsl; then
+    case "$dir" in
+      /mnt/*) die "AOSP_DIR=$dir is on the Windows drive. Builds there are 10x slower and break on
+       case-sensitive file names. Use a folder in your Linux home, e.g. AOSP_DIR=~/aosp" ;;
+    esac
+  fi
+  if [ "$ram" -lt 32 ] && [ $(( ram + swap )) -lt 40 ]; then
+    if is_wsl; then
+      die "${ram} GB RAM + ${swap} GB swap is not enough (need ~40 GB together).
+       In Windows, create %UserProfile%\\.wslconfig with:
+           [wsl2]
+           memory=14GB
+           swap=32GB
+       then run 'wsl --shutdown' in PowerShell and reopen Ubuntu.
+       (Set LARKSPUR_SKIP_MEM_CHECK=1 to build anyway.)"
+    else
+      die "${ram} GB RAM + ${swap} GB swap is not enough (need ~40 GB together). Add swap:
+           sudo fallocate -l 32G /swapfile && sudo chmod 600 /swapfile
+           sudo mkswap /swapfile && sudo swapon /swapfile
+       (Set LARKSPUR_SKIP_MEM_CHECK=1 to build anyway.)"
+    fi
+  fi
+}

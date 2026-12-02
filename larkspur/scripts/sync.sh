@@ -9,8 +9,7 @@ mkdir -p "$A"
 
 free_gb=$(df -Pk "$A" | awk 'NR==2 {print int($4/1048576)}')
 [ "$free_gb" -ge 300 ] || warn "only ${free_gb} GB free at $A; a full Android 15 build needs about 350 GB"
-mem_gb=$(awk '/MemTotal/ {print int($2/1048576)}' /proc/meminfo)
-[ "$mem_gb" -ge 30 ] || warn "only ${mem_gb} GB RAM; expect a very slow build (or add swap)"
+[ "${LARKSPUR_SKIP_MEM_CHECK:-0}" = 1 ] || check_build_machine "$A"
 
 if ! command -v repo >/dev/null; then
   say "installing the repo tool to ~/.local/bin"
@@ -30,6 +29,6 @@ say "syncing AOSP $tag into $A"
 cd "$A"
 repo init -u https://android.googlesource.com/platform/manifest -b "$tag" \
   --depth=1 --clone-filter=blob:limit=10M --partial-clone -g default,-darwin,-mips
-repo sync -c -j"$(nproc)" --no-tags --no-clone-bundle --optimized-fetch --force-sync
+repo sync -c -j"$(( $(nproc) > 8 ? 8 : $(nproc) ))" --no-tags --no-clone-bundle --optimized-fetch --force-sync
 echo "$tag" > "$A/.larkspur-aosp-tag"
 say "done. Next: scripts/build.sh"

@@ -30,6 +30,18 @@ LARKSPUR_CONF="$T/c.conf" "$ROOT/scripts/configure.sh" >/dev/null 2>&1 && grep -
   && ok "a renamed OS with a custom chip configures" || bad "a renamed OS with a custom chip configures"
 "$ROOT/scripts/configure.sh" >/dev/null 2>&1 # restore defaults
 
+echo "low-memory build settings"
+jobs_for() { printf 'MemTotal: %s kB\nSwapTotal: %s kB\n' "$1" "$2" > "$T/mi"
+  ( . "$ROOT/scripts/lib.sh"; LARKSPUR_MEMINFO="$T/mi" LARKSPUR_NPROC="$3" build_jobs ); }
+[ "$(jobs_for 16300000 0 16)" = 6 ] && ok "16 GB, 16 threads -> 6 jobs" || bad "16 GB, 16 threads -> 6 jobs (got $(jobs_for 16300000 0 16))"
+[ "$(jobs_for 16300000 0 4)" = 4 ] && ok "16 GB, 4 threads -> 4 jobs" || bad "16 GB, 4 threads -> 4 jobs"
+[ "$(jobs_for 67000000 0 32)" = 25 ] && ok "64 GB, 32 threads -> 25 jobs" || bad "64 GB, 32 threads -> 25 jobs (got $(jobs_for 67000000 0 32))"
+mem_ok() { printf 'MemTotal: %s kB\nSwapTotal: %s kB\n' "$1" "$2" > "$T/mi"
+  ( . "$ROOT/scripts/lib.sh"; LARKSPUR_MEMINFO="$T/mi" check_build_machine /home/x/aosp ) >/dev/null 2>&1; }
+mem_ok 14600000 0 && bad "14 GB without swap is refused" || ok "14 GB without swap is refused"
+mem_ok 14600000 33554432 && ok "14 GB + 32 GB swap is accepted" || bad "14 GB + 32 GB swap is accepted"
+mem_ok 67000000 0 && ok "64 GB needs no swap" || bad "64 GB needs no swap"
+
 echo "larkspur-tune (boot-time sizing)"
 fake() { # fake <ram_kb> <cores> [tpm] [swap_active]
   local r="$T/root_$1_$2"; rm -rf "$r"

@@ -90,7 +90,21 @@ scripts/kernel.sh                # only for the PC/VM .iso
 scripts/build.sh                 # -> out/release/*.img and *.iso + SHA256SUMS
 ```
 
-**What you need:** Linux x86_64, about 350 GB of free disk, 32 GB of RAM or more (64 GB recommended), and several hours of build time. `scripts/Dockerfile` gives you a matching build environment. Set `AOSP_DIR=/big/disk/aosp` to keep the source on another drive.
+**What you need:** Linux x86_64 (or WSL2 on Windows), about 350 GB of free disk, and **16 GB of RAM plus 32 GB of swap** at minimum. With 64 GB of RAM a build takes 2–3 hours; on 16 GB it takes roughly 6–10 hours, and the scripts lower the number of parallel jobs to match. `scripts/Dockerfile` gives you a matching build environment. Set `AOSP_DIR=/big/disk/aosp` to keep the source on another drive.
+
+#### Building on Windows (WSL2) with 16 GB
+
+1. WSL only gets half your RAM by default. In Windows, create `%UserProfile%\.wslconfig`:
+   ```ini
+   [wsl2]
+   memory=14GB
+   swap=32GB
+   ```
+   Then run `wsl --shutdown` in PowerShell and reopen Ubuntu.
+2. Keep everything **inside Linux** (`~/FastFlare`, `AOSP_DIR=~/aosp`), never under `/mnt/c`. The Windows drive is about 10× slower and breaks Android's case-sensitive file names. The scripts refuse to build there.
+3. WSL's disk grows on its own, but the drive it lives on (usually C:) needs about 350 GB free.
+4. Build only the phone image the first time: `scripts/build.sh gsi_arm64`. It skips the kernel build and the PC parts.
+5. Don't use Windows for anything heavy while it builds. If it runs out of memory, rerun the same command; the build resumes where it stopped. You can also force fewer jobs with `JOBS=4 scripts/build.sh gsi_arm64`.
 
 ### Put it on a phone (any Project Treble phone, Android 9 or newer)
 
@@ -125,7 +139,7 @@ The apps, the boot tuner and the build tooling are tested; the full OS image has
 | Piece | State |
 |---|---|
 | Setup, Style, Vault, hwsec apps | Compile (release APKs, R8), **25 unit tests** + **11 screenshot tests** pass |
-| `larkspur-tune`, config validation, `.iso` packaging | **56 shell tests** pass. `mkiso.sh` builds a real hybrid BIOS+UEFI ISO with the initrd and installer |
+| `larkspur-tune`, config validation, low-memory build checks, `.iso` packaging | **62 shell tests** pass. `mkiso.sh` builds a real hybrid BIOS+UEFI ISO with the initrd and installer |
 | GSI product (`gsi_arm64`) | Written against AOSP 15 conventions; **not yet built** (needs the 350 GB machine above). Expect a few build fixes on the first run, mostly SELinux policy and property names |
 | PC/VM product (`pc_x86_64`) | **Experimental.** The initrd → Android hand-off and the mesa/drm_hwcomposer/minigbm vendor stack need bring-up on real hardware; QEMU with virtio is the reference |
 

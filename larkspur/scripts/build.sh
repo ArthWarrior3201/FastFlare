@@ -10,6 +10,14 @@ load_conf
 
 A="$(aosp_dir)"
 [ -f "$A/build/envsetup.sh" ] || die "no AOSP tree at $A. Run scripts/sync.sh first (or set AOSP_DIR)."
+[ "${LARKSPUR_SKIP_MEM_CHECK:-0}" = 1 ] || check_build_machine "$A"
+J=$(build_jobs)
+say "building with $J parallel jobs ($(ram_gb) GB RAM, $(swap_gb) GB swap; override with JOBS=n)"
+if [ "$(ram_gb)" -lt 32 ]; then
+  # Skip API-compatibility checks (metalava): the biggest memory spike, and only
+  # needed when changing Android's public API, which Larkspur never does.
+  export WITHOUT_CHECK_API=true
+fi
 REL="$LARKSPUR_ROOT/out/release"
 mkdir -p "$REL"
 
@@ -35,8 +43,8 @@ for t in "${targets[@]}"; do
     . build/envsetup.sh
     lunch "${product}-trunk_staging-${BUILD_VARIANT}"
     case "$t" in
-      gsi_arm64) m -j"$(nproc)" systemimage vbmetaimage ;;
-      pc_x86_64) m -j"$(nproc)" systemimage vendorimage ramdisk ;;
+      gsi_arm64) m -j"$J" systemimage vbmetaimage ;;
+      pc_x86_64) m -j"$J" systemimage vendorimage ramdisk ;;
     esac
   )
   out="$A/out/target/product/${DEVICE_DIR[$t]}"
