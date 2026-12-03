@@ -4,9 +4,22 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Time Server (NTP) · FastFlare</title>
-<meta name="description" content="Run your own accurate time server and point Windows, macOS or Linux at it. Setup takes about ten minutes.">
+<meta name="description" content="Keep your computer's clock exactly right with the free FastFlare time server. Set up in a minute on Windows, Mac or Linux.">
 <link rel="icon" type="image/svg+xml" href="assets/favicon.svg">
 <link rel="stylesheet" href="assets/style.css">
+<style>
+  .clock { border: 1px solid var(--line); border-radius: 18px; padding: 26px; margin: 22px 0; text-align: center; background: linear-gradient(180deg, var(--panel2), var(--panel)); }
+  .clock .now { font-size: clamp(40px, 9vw, 64px); font-weight: 800; letter-spacing: -.02em; font-variant-numeric: tabular-nums; line-height: 1.1; }
+  .clock .date { color: var(--muted); margin-top: 6px; }
+  .clock .diff { margin-top: 16px; font-weight: 600; }
+  .clock .diff.ok { color: var(--ok); } .clock .diff.warn { color: #f5b942; } .clock .diff.bad { color: var(--bad); }
+  .server { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; border: 1px solid var(--line); border-radius: 14px; padding: 16px 18px; margin: 14px 0 6px; }
+  .server code { font-size: 20px; font-weight: 700; padding: 6px 12px; }
+  .server button { padding: 6px 14px; font-size: 14px; }
+  .tabs-os { display: flex; gap: 8px; flex-wrap: wrap; margin: 16px 0 6px; }
+  .tabs-os button[aria-selected=true] { background: linear-gradient(90deg, var(--flare), var(--flare2)); color: #1a0d05; border-color: transparent; }
+  .os[hidden] { display: none; }
+</style>
 </head>
 <body>
 <header class="nav">
@@ -20,122 +33,123 @@
   </nav>
 </header>
 <main>
-  <h1>Time Server <em>(NTP)</em></h1>
-  <p class="lead">Your own accurate time server. Point Windows, macOS or Linux at it, or read the time for any time zone from a simple web API. About ten minutes from nothing to synced.</p>
+  <h1>Keep Your Clock <em>Exactly Right</em></h1>
+  <p class="lead">FastFlare Time is a free time server. It checks several of the world's most trusted clocks and keeps your computer within a fraction of a second of the correct time.</p>
 
-  <div class="grid">
-    <div class="card"><h3>Precise</h3><p>Combines several of the internet's most trusted time sources and compensates for network delay, so results are typically within a few milliseconds.</p></div>
-    <div class="card"><h3>Always Current</h3><p>The clock is tracked continuously in the background. Every request is answered instantly, with no lookup delay.</p></div>
-    <div class="card"><h3>Lightweight</h3><p>One small Node process. Runs comfortably on a 1 GB free-tier cloud server.</p></div>
+  <div class="clock" aria-live="polite">
+    <div class="now" id="now">--:--:--</div>
+    <div class="date" id="date">Checking the time…</div>
+    <div class="diff" id="diff"></div>
   </div>
 
-  <h2>What You Need</h2>
-  <ul>
-    <li>A Linux server (Ubuntu or Debian) with a public IP address. A free Oracle Cloud server works; steps are below.</li>
-    <li>Inbound <strong>UDP 123</strong> (time) and <strong>TCP 8787</strong> (web API) allowed to that server.</li>
-  </ul>
+  <h2>Our Time Server</h2>
+  <p>Enter this address in your computer's time settings:</p>
+  <div class="server"><code id="srv">129-225-87-247.sslip.io</code><button class="btn ghost" id="copy">Copy</button></div>
+  <p style="color:var(--muted);font-size:14px">If your device only accepts a number, use <code>129.225.87.247</code>.</p>
 
-  <h2>Set Up the Server</h2>
-  <ol class="steps">
-    <li><strong>Create a server</strong>
-      Use any Ubuntu or Debian server. On Oracle Cloud Always Free: <em>Compute → Instances → Create instance</em>, image <strong>Canonical Ubuntu 22.04 Minimal</strong>, shape <strong>VM.Standard.E2.1.Micro</strong>, let it create a new public network, and download the SSH key it generates. When it shows <em>Running</em>, copy its <strong>Public IP address</strong>.
-    </li>
-    <li><strong>Allow the two ports in the cloud firewall</strong>
-      On Oracle Cloud: open the instance, click its subnet, then <em>Default Security List → Add Ingress Rules</em>. Add two rules with source <code>0.0.0.0/0</code>:
-      <table>
-        <tr><th>Protocol</th><th>Destination port</th></tr>
-        <tr><td>UDP</td><td>123</td></tr>
-        <tr><td>TCP</td><td>8787</td></tr>
-      </table>
-    </li>
-    <li><strong>Connect to the server</strong>
-<pre><code>ssh -i path/to/your-key.key ubuntu@YOUR.SERVER.IP</code></pre>
-      On Windows, first run <code>icacls "path\to\your-key.key" /inheritance:r /grant:r "%USERNAME%:R"</code> so SSH accepts the key.
-    </li>
-    <li><strong>Run the installer</strong>
-      One command installs everything: Node.js, a 4 GB swap file on small servers, the server's own firewall rules, and a background service that starts on boot.
-<pre><code>curl -fsSL https://raw.githubusercontent.com/ArthWarrior3201/FastFlare/main/deploy/install.sh | sudo bash</code></pre>
-      When it finishes it prints your server's address and the exact commands for Windows.
-    </li>
-    <li><strong>Check that it works</strong>
-      Open this in a browser (use your IP):
-<pre><code>http://YOUR.SERVER.IP:8787/time?tz=Asia/Kolkata</code></pre>
-      The reply should contain <code>"synced": true</code>. If the page does not load, recheck step 2.
-    </li>
-  </ol>
+  <h2>Set It Up</h2>
+  <div class="tabs-os" role="tablist">
+    <button class="btn ghost" role="tab" data-os="win" aria-selected="true">Windows</button>
+    <button class="btn ghost" role="tab" data-os="mac" aria-selected="false">Mac</button>
+    <button class="btn ghost" role="tab" data-os="linux" aria-selected="false">Linux</button>
+    <button class="btn ghost" role="tab" data-os="phone" aria-selected="false">Phone or Tablet</button>
+  </div>
 
-  <h2>Run the Server on macOS or Windows Instead</h2>
-  <p>No cloud server? Any always-on computer on your network can host FastFlare. Other devices on the same network then use that computer's address as their time server.</p>
-  <h3>macOS</h3>
-<pre><code>curl -fsSL https://raw.githubusercontent.com/ArthWarrior3201/FastFlare/main/deploy/install.command | bash</code></pre>
-  <p>Or download <a href="https://github.com/ArthWarrior3201/FastFlare/blob/main/deploy/install.command"><code>install.command</code></a> and double-click it (if macOS blocks it, run <code>chmod +x install.command</code> first or use <code>bash install.command</code>). It installs Node.js if needed and sets up a background service that starts at boot. If macOS asks about incoming connections for "node", choose <strong>Allow</strong>.</p>
-  <h3>Windows</h3>
-  <p>Open PowerShell <strong>as administrator</strong> and run:</p>
-<pre><code>irm https://raw.githubusercontent.com/ArthWarrior3201/FastFlare/main/deploy/install.ps1 | iex</code></pre>
-  <p>Or download <a href="https://github.com/ArthWarrior3201/FastFlare/blob/main/deploy/install.cmd"><code>install.cmd</code></a> and double-click it. It installs Node.js if needed, opens the firewall ports and starts FastFlare at every boot. To make a Windows PC take its time from an existing FastFlare server in one step, run <code>install.cmd -Client SERVER.IP</code>. To remove FastFlare: <code>install.cmd -Uninstall</code>.</p>
-  <p>The PC running FastFlare cannot use itself as its own time source; point your other devices at its address instead.</p>
+  <div class="os" data-show="win">
+    <ol class="steps">
+      <li><strong>Open the time settings</strong>Press <kbd>Windows</kbd> + <kbd>R</kbd>, type <code>timedate.cpl</code> and press <kbd>Enter</kbd>.</li>
+      <li><strong>Go to Internet Time</strong>Open the <em>Internet Time</em> tab and click <em>Change settings</em>. Windows may ask for permission.</li>
+      <li><strong>Enter the server</strong>Tick <em>Synchronize with an Internet time server</em>, paste <code>129-225-87-247.sslip.io</code> into the <em>Server</em> box and click <em>Update now</em>.</li>
+      <li><strong>Done</strong>You should see "The clock was successfully synchronized". Click <em>OK</em>. If it shows an error the first time, wait a few seconds and click <em>Update now</em> again.</li>
+    </ol>
+  </div>
+  <div class="os" data-show="mac" hidden>
+    <ol class="steps">
+      <li><strong>Open Date &amp; Time</strong>Open <em>System Settings</em>, then <em>General</em>, then <em>Date &amp; Time</em>.</li>
+      <li><strong>Turn on automatic time</strong>Make sure <em>Set time and date automatically</em> is on.</li>
+      <li><strong>Enter the server</strong>Next to <em>Source</em>, click <em>Set…</em>, enter <code>129-225-87-247.sslip.io</code> and click <em>Done</em>.</li>
+    </ol>
+  </div>
+  <div class="os" data-show="linux" hidden>
+    <ol class="steps">
+      <li><strong>Edit the time settings</strong>Open a terminal and run <code>sudo nano /etc/systemd/timesyncd.conf</code>.</li>
+      <li><strong>Enter the server</strong>Under <code>[Time]</code>, add the line <code>NTP=129-225-87-247.sslip.io</code>, then save with <kbd>Ctrl</kbd> + <kbd>O</kbd> and exit with <kbd>Ctrl</kbd> + <kbd>X</kbd>.</li>
+      <li><strong>Apply it</strong>Run <code>sudo systemctl restart systemd-timesyncd</code>. Check it with <code>timedatectl timesync-status</code>.</li>
+    </ol>
+  </div>
+  <div class="os" data-show="phone" hidden>
+    <p>Phones and tablets set their clock automatically from your mobile network or the manufacturer's servers, and they don't let you choose a different time server. Keep <em>Set automatically</em> turned on in your date and time settings, and your device will stay accurate. Use the clock at the top of this page to check it.</p>
+  </div>
 
-  <h2>Point Your Devices at It</h2>
+  <h2>Questions</h2>
+  <h3>Is it free?</h3>
+  <p>Yes. There is nothing to sign up for or install.</p>
+  <h3>Is it safe?</h3>
+  <p>Yes. A time server only tells your computer what time it is. It cannot see your files or change anything else on your device.</p>
+  <h3>Why does an accurate clock matter?</h3>
+  <p>Many everyday things depend on it: signing in to websites, two-factor codes, secure connections, video calls, online games and file timestamps. A clock that drifts by even a minute can make some of these fail.</p>
+  <h3>How do I switch back?</h3>
+  <p>Follow the same steps and enter your system's original server instead: <code>time.windows.com</code> on Windows or <code>time.apple.com</code> on a Mac.</p>
 
-  <h3>Windows</h3>
-  <p>Open Command Prompt <strong>as administrator</strong> and run (replace the IP):</p>
-<pre><code>w32tm /config /manualpeerlist:"YOUR.SERVER.IP,0x8" /syncfromflags:manual /reliable:no /update
-net stop w32time && net start w32time
-w32tm /resync /force</code></pre>
-  <p>Confirm with <code>w32tm /query /status</code> (the source should be your server) and <code>w32tm /stripchart /computer:YOUR.SERVER.IP /samples:5 /dataonly</code>, which prints the difference between your PC and the server in seconds. To go back to Windows' default source later: <code>w32tm /config /manualpeerlist:"time.windows.com,0x8" /syncfromflags:manual /update</code>, then restart the Windows Time service.</p>
-
-  <h3>macOS</h3>
-  <p><em>System Settings → General → Date &amp; Time → Source → Set</em>, then enter your server's IP address. Or from Terminal: <code>sudo systemsetup -setnetworktimeserver YOUR.SERVER.IP</code>.</p>
-
-  <h3>Linux</h3>
-  <p>With chrony, add <code>server YOUR.SERVER.IP iburst</code> to <code>/etc/chrony/chrony.conf</code> and run <code>sudo systemctl restart chrony</code>. With systemd-timesyncd, set <code>NTP=YOUR.SERVER.IP</code> in <code>/etc/systemd/timesyncd.conf</code> and run <code>sudo systemctl restart systemd-timesyncd</code>.</p>
-
-  <h2>Web API</h2>
-<pre><code>GET /time?tz=Asia/Kolkata
-
-{
-  "unixMs": 1795347120123,
-  "utc": "2026-11-22T09:32:00.123Z",
-  "timeZone": "Asia/Kolkata",
-  "abbreviation": "GMT+5:30",
-  "offsetMinutes": 330,
-  "local": "2026-11-22T15:02:00.123+05:30",
-  "synced": true,
-  "uncertaintyMs": 4.3
-}</code></pre>
-  <p><code>tz</code> is any IANA time zone name (<code>America/New_York</code>, <code>Europe/London</code>, <code>UTC</code>) and defaults to UTC. <code>uncertaintyMs</code> is the current error bound. Add <code>?fresh=1</code> to trigger an extra sync before answering (limited to one every 2 seconds). <code>GET /time/status</code> reports sync health.</p>
-<pre><code>// JavaScript
-const t = await (await fetch('http://YOUR.SERVER.IP:8787/time?tz=Asia/Kolkata')).json();
-console.log(t.local);</code></pre>
-
-  <h2>No UDP? Use a Web Host</h2>
-  <p>Some hosts (Render, Vercel and similar) only provide HTTP, which Windows cannot use as a time source directly. Deploy FastFlare there (the repository includes a <code>render.yaml</code>) and sync Windows over HTTPS instead. In an administrator PowerShell:</p>
-<pre><code>powershell -ExecutionPolicy Bypass -File windows-sync.ps1 -Server https://your-app.onrender.com -Install</code></pre>
-  <p>The script, <a href="https://github.com/ArthWarrior3201/FastFlare/blob/main/tools/windows-sync.ps1"><code>tools/windows-sync.ps1</code></a>, corrects the clock every 15 minutes. Expect tens of milliseconds of accuracy with this method, compared with a few using the server above.</p>
-
-  <h2>Updating</h2>
-  <p>Run the installer command again. It updates the code, keeps your settings and restarts the service. Logs: <code>sudo journalctl -u fastflare -f</code>.</p>
-
-  <h2>Settings</h2>
-  <p>Stored in <code>/etc/fastflare.env</code> on the server. Restart with <code>sudo systemctl restart fastflare</code> after editing.</p>
-  <table>
-    <tr><th>Variable</th><th>Default</th><th>Meaning</th></tr>
-    <tr><td><code>FF_TIME_PROVIDERS</code></td><td>Google, Apple, Windows, Cloudflare, NIST, pool.ntp.org</td><td>Comma-separated list of upstream NTP hosts (<code>host</code> or <code>host:port</code>).</td></tr>
-    <tr><td><code>FF_TIME_POLL_MS</code></td><td>32000</td><td>How often the clock is re-checked in the background.</td></tr>
-    <tr><td><code>FF_TIME_TOLERANCE_MS</code></td><td>50</td><td>Maximum disagreement between sources before one is set aside for that check.</td></tr>
-    <tr><td><code>NTP_PORT</code></td><td>123</td><td>UDP port for the time server. Set <code>FF_NTP=0</code> to turn the NTP server off and keep the web API only.</td></tr>
-    <tr><td><code>PORT</code></td><td>8787</td><td>Web API port.</td></tr>
-  </table>
-
-  <h2>Troubleshooting</h2>
-  <table>
-    <tr><th>Problem</th><th>Fix</th></tr>
-    <tr><td>The web API does not load</td><td>Check the TCP 8787 rule in your cloud firewall, then <code>sudo systemctl status fastflare</code>.</td></tr>
-    <tr><td><code>"synced": false</code> for more than a minute</td><td>The server cannot reach public time servers. Check outbound UDP 123 and run <code>sudo journalctl -u fastflare -n 50</code>.</td></tr>
-    <tr><td>Windows: "no time data available" or the stripchart times out</td><td>Check the UDP 123 rule in your cloud firewall. Some office or school networks block NTP; try another network.</td></tr>
-    <tr><td>Installer says port 123 is busy</td><td>Another time service owns it. Stop it (<code>sudo systemctl disable --now chrony</code>) and restart FastFlare.</td></tr>
-  </table>
+  <p style="color:var(--muted);font-size:14px;margin-top:28px">Developers: see the <a href="time-hosting.html">time API and self-hosting guide</a>.</p>
 </main>
 <footer>FastFlare</footer>
+<script>
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var API = /github\.io$/.test(location.hostname) || location.protocol === 'file:' ? 'https://129-225-87-247.sslip.io' : location.origin;
+  var offset = null;
+
+  function measure() {
+    var best = null, n = 0;
+    function once() {
+      var t0 = performance.now(), w0 = Date.now();
+      return fetch(API + '/time', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (j) {
+        var rtt = performance.now() - t0;
+        var off = j.unixMs + rtt / 2 - (w0 + rtt);
+        if (!best || rtt < best.rtt) best = { off: off, rtt: rtt };
+      });
+    }
+    var chain = once();
+    for (var i = 1; i < 4; i++) chain = chain.then(once);
+    return chain.then(function () { return best; });
+  }
+
+  function show() {
+    var t = new Date(Date.now() + (offset || 0));
+    $('now').textContent = t.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+    $('date').textContent = t.toLocaleDateString([], { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' }) + ' · ' + Intl.DateTimeFormat().resolvedOptions().timeZone;
+  }
+
+  measure().then(function (b) {
+    offset = b.off;
+    var s = Math.abs(offset) / 1000;
+    var d = $('diff');
+    if (s < 0.1) { d.textContent = 'Your clock is exactly right.'; d.className = 'diff ok'; }
+    else {
+      var words = s < 60 ? s.toFixed(1) + ' seconds' : Math.round(s / 60) + ' minutes';
+      d.textContent = 'Your clock is ' + words + (offset > 0 ? ' behind.' : ' ahead.') + (s < 2 ? ' That is close enough for most uses.' : ' Set up FastFlare Time below to fix it.');
+      d.className = 'diff ' + (s < 2 ? 'warn' : 'bad');
+    }
+  }).catch(function () {
+    $('diff').textContent = 'The time check is unavailable right now. Your device clock is shown.';
+    $('diff').className = 'diff warn';
+  }).then(function () { show(); setInterval(show, 250); });
+
+  $('copy').onclick = function () {
+    var b = this;
+    navigator.clipboard.writeText($('srv').textContent).then(function () { b.textContent = 'Copied'; setTimeout(function () { b.textContent = 'Copy'; }, 1500); });
+  };
+  document.querySelectorAll('[data-os]').forEach(function (b) {
+    b.onclick = function () {
+      document.querySelectorAll('[data-os]').forEach(function (x) { x.setAttribute('aria-selected', x === b ? 'true' : 'false'); });
+      document.querySelectorAll('.os').forEach(function (d) { d.hidden = d.dataset.show !== b.dataset.os; });
+    };
+  });
+  var ua = navigator.userAgent;
+  var guess = /Android|iPhone|iPad/.test(ua) ? 'phone' : /Mac/.test(ua) ? 'mac' : /Linux/.test(ua) ? 'linux' : 'win';
+  document.querySelector('[data-os=' + guess + ']').click();
+})();
+</script>
 </body>
 </html>

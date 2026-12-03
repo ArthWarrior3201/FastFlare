@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>CDN · FastFlare</title>
-<meta name="description" content="Encrypted file delivery for products, services and teams. Every upload is protected with its own key and delivered from the edge.">
+<meta name="description" content="Upload files and get a private link and decryption key. Encrypted, fast, no account needed.">
 <link rel="icon" type="image/svg+xml" href="assets/favicon.svg">
 <link rel="stylesheet" href="assets/style.css">
 <style>
@@ -24,10 +24,6 @@
   .kv button { padding: 4px 12px; font-size: 13px; }
   .msg { min-height: 1.4em; margin: 8px 0 0; } .msg.err { color: var(--bad); }
   .hidden { display: none; }
-  .points { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); margin: 16px 0; }
-  .points div { border: 1px solid var(--line); border-radius: 14px; padding: 14px 16px; }
-  .points b { display: block; margin-bottom: 4px; }
-  .points span { color: var(--muted); font-size: 14px; }
 </style>
 </head>
 <body>
@@ -42,81 +38,27 @@
   </nav>
 </header>
 <main>
-  <h1>Secure File Delivery, <em>at Any Scale</em></h1>
-  <p class="lead">Distribute software, media and assets to customers, employees or the public. Every upload is encrypted with its own key and delivered from the edge location nearest each user, whether you are a small team, a growing startup or an enterprise.</p>
+  <h1>Secure File <em>Delivery</em></h1>
+  <p class="lead">Upload your files and get a private link and key. Your files are encrypted, and only people with the key can download them.</p>
 
-  <div class="points">
-    <div><b>Encrypted at Rest</b><span>Every file is protected with AES-256 and split into tamper-proof parts. Storage never holds readable data.</span></div>
-    <div><b>Key-Based Access</b><span>Each upload gets its own key, issued once and never stored. Only holders of the key can download.</span></div>
-    <div><b>Global Edge Delivery</b><span>Downloads are served from the location nearest each user, with parallel transfers for very large files.</span></div>
-    <div><b>Ready to Integrate</b><span>Use direct links in websites and apps, or the API from your own services. No accounts to manage.</span></div>
-  </div>
-
-  <h2>Upload</h2>
   <div class="tool">
     <div class="drop" id="drop" tabindex="0" role="button"><b>Drop files here</b>or click to choose. Up to 1 GB per file.</div>
     <input type="file" id="pick" multiple hidden>
     <ul class="files" id="queue"></ul>
-    <details id="u-addto"><summary>Add these files to an existing upload</summary>
-      <div class="row" style="margin-top:10px">
-        <div><label for="u-bundle">Upload ID</label><input id="u-bundle" autocomplete="off"></div>
-        <div><label for="u-key">Key</label><input id="u-key" type="password" autocomplete="off" placeholder="ffk_…"></div>
-      </div>
-    </details>
     <div id="u-human" style="margin:14px 0"></div>
     <button class="btn" id="u-go" disabled>Upload</button>
     <p class="msg" id="u-msg" role="status"></p>
     <div id="u-out" class="hidden">
-      <div class="note"><strong>Save your key now.</strong> Anyone with the link below can download these files. Without the key nobody can, and it cannot be recovered or reset.</div>
+      <div class="note"><strong>Save your key now.</strong> It is shown only once and cannot be recovered. Anyone with the link can download these files.</div>
       <div class="kv">
         <span>Link</span><code id="o-all"></code><button class="btn ghost" data-copy="o-all">Copy</button>
-        <span>Upload ID</span><code id="o-bundle"></code><button class="btn ghost" data-copy="o-bundle">Copy</button>
         <span>Key</span><code id="o-key"></code><button class="btn ghost" data-copy="o-key">Copy</button>
+        <span>Upload ID</span><code id="o-bundle"></code><button class="btn ghost" data-copy="o-bundle">Copy</button>
       </div>
       <button class="btn ghost" id="o-save">Save Key File</button>
     </div>
   </div>
-
-  <h2>Download</h2>
-  <div class="tool">
-    <p style="margin-top:0">Open a link directly, or enter an upload ID and key below.</p>
-    <div class="row">
-      <div><label for="d-bundle">Upload ID</label><input id="d-bundle" autocomplete="off"></div>
-      <div><label for="d-key">Key</label><input id="d-key" type="password" autocomplete="off" placeholder="ffk_…"></div>
-    </div>
-    <button class="btn" id="d-go">Open</button>
-    <p class="msg" id="d-msg" role="status"></p>
-    <ul class="files" id="d-list"></ul>
-    <p id="d-all" class="hidden"><a class="btn" id="d-zip" href="#">Download All</a></p>
-  </div>
-
-  <h2>How It Works</h2>
-  <ol>
-    <li>Your files are encrypted as they arrive, with a key made just for this upload, and split into tamper-proof parts.</li>
-    <li>When every file is in, you get a link, an upload ID and the key. The service keeps only a fingerprint of the key: enough to check it, never enough to open your files.</li>
-    <li>When someone opens the link, the nearest delivery location checks the key, decrypts the file on the fly and verifies every part. A wrong key gets nothing, and a damaged file is refused rather than delivered.</li>
-    <li>Small files open instantly from a nearby cache. Very large files download in several parts at once and are joined on the visitor's device.</li>
-  </ol>
-
-  <h2>Questions</h2>
-  <h3>I lost my key. Can it be reset?</h3>
-  <p>No. The key is never stored, so nobody can recover it. That is what keeps your files private. Use <strong>Save Key File</strong> or a password manager.</p>
-  <h3>Who can access uploaded files?</h3>
-  <p>Only people and systems you give the link or key to. Storage holds encrypted parts with random names, and the service itself cannot decrypt them without your key.</p>
-  <h3>What are the limits?</h3>
-  <p>Up to 1 GB per file, and up to 50 files or 2 GB per network each day. Very large files download best in Chrome or Edge, which save them straight to disk.</p>
-  <h3>Can files be served directly from a website or app?</h3>
-  <p>Yes. A link to a single image, video, audio file or PDF opens directly in the browser, so it works in <code>&lt;img&gt;</code> and <code>&lt;video&gt;</code> tags. Add <code>&amp;download=1</code> to make it download instead.</p>
-
-  <h2>For Developers</h2>
-  <table>
-    <tr><th>Request</th><th>Returns</th></tr>
-    <tr><td><code>GET /cdn/ID?key=KEY</code></td><td>Every file in the upload: a single file as itself, several as a <code>.zip</code>.</td></tr>
-    <tr><td><code>GET /cdn/ID/NAME?key=KEY</code></td><td>One file, with <code>Range</code> support for resuming and seeking.</td></tr>
-    <tr><td><code>GET /cdn/ID?key=KEY&amp;files=a.png,b.css</code></td><td>Only the listed files.</td></tr>
-    <tr><td><code>GET /cdn/ID?key=KEY&amp;list=1</code></td><td>The file list as JSON.</td></tr>
-  </table>
-  <p>The key can also be sent as an <code>X-FF-Key</code> header, which keeps it out of URLs and logs. To run this service on your own servers, see <a href="cdn-hosting.html">Host Your Own CDN</a>.</p>
+  <p style="color:var(--muted);font-size:14px">Developers: see the <a href="cdn-hosting.html">API and self-hosting guide</a>.</p>
 </main>
 <footer>FastFlare</footer>
 <script>
@@ -189,7 +131,7 @@
   var ctx = null;
   $('u-go').onclick = function () {
     if (!ctx || !ctx.ticket) {
-      ctx = { bundle: $('u-bundle').value.trim(), key: $('u-key').value.trim(), ticket: null };
+      ctx = { bundle: '', key: '', ticket: null };
       if (!human) { $('u-msg').textContent = 'Tick "I\'m not a robot" first.'; $('u-msg').className = 'msg err'; return; }
     }
     $('u-go').disabled = true; $('u-msg').textContent = 'Uploading…'; $('u-msg').className = 'msg';
@@ -213,7 +155,6 @@
         .then(function (j) {
           showKey(j);
           $('u-msg').textContent = 'Upload complete. Your files are encrypted and ready to deliver.';
-          $('d-bundle').value = j.bundle; $('d-key').value = j.key; openBundle();
           ctx = null;
           $('u-go').disabled = !queue.some(function (q) { return !q.done; });
         });
@@ -237,31 +178,6 @@
     b.onclick = function () { navigator.clipboard.writeText($(b.dataset.copy).textContent).then(function () { b.textContent = 'Copied'; setTimeout(function () { b.textContent = 'Copy'; }, 1500); }); };
   });
 
-  // ---- Download ----
-  function openBundle() {
-    var b = $('d-bundle').value.trim(), k = $('d-key').value.trim();
-    $('d-list').innerHTML = ''; $('d-all').classList.add('hidden'); $('d-msg').className = 'msg'; $('d-msg').textContent = 'Opening…';
-    if (!b || !k) { $('d-msg').textContent = 'Enter the upload ID and key.'; $('d-msg').className = 'msg err'; return; }
-    fetch(API + '/cdn/' + encodeURIComponent(b) + '?list=1', { headers: { 'X-FF-Key': k } })
-      .then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(errText(j.error)); return j; }); })
-      .then(function (j) {
-        var base = EDGE + '/cdn/' + encodeURIComponent(b);
-        $('d-msg').textContent = j.files.length === 1 ? '1 file' : j.files.length + ' files';
-        j.files.forEach(function (f) {
-          var li = document.createElement('li');
-          var a = document.createElement('a');
-          a.href = base + '/' + f.name.split('/').map(encodeURIComponent).join('/') + '?key=' + encodeURIComponent(k) + '&download=1';
-          a.textContent = f.name;
-          var s = document.createElement('span');
-          s.textContent = size(f.size);
-          li.appendChild(a); li.appendChild(s);
-          $('d-list').appendChild(li);
-        });
-        if (j.files.length) { $('d-zip').href = base + '?key=' + encodeURIComponent(k) + (j.files.length === 1 ? '&download=1' : ''); $('d-all').classList.remove('hidden'); }
-      })
-      .catch(function (e) { $('d-msg').textContent = e.message === 'Failed to fetch' ? errText() : e.message; $('d-msg').className = 'msg err'; });
-  }
-  $('d-go').onclick = openBundle;
 })();
 </script>
 </body>

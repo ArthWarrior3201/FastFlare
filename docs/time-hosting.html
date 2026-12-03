@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Time API and Self-Hosting · FastFlare</title>
+<meta name="description" content="Run your own accurate time server and point Windows, macOS or Linux at it. Setup takes about ten minutes.">
+<link rel="icon" type="image/svg+xml" href="assets/favicon.svg">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<header class="nav">
+  <a class="brand" href="index.html">Fast<span>Flare</span></a>
+  <nav>
+    <a href="quickstart.html">Quick Start</a>
+    <a href="captcha.html">Bot Protection</a>
+    <a href="cdn.html">CDN</a>
+    <a href="envtime.html" >Time Server (NTP)</a>
+    <a href="https://github.com/ArthWarrior3201/FastFlare">GitHub</a>
+  </nav>
+</header>
+<main>
+  <h1>Time API and <em>Self-Hosting</em></h1>
+  <p class="lead">Your own accurate time server. Point Windows, macOS or Linux at it, or read the time for any time zone from a simple web API. About ten minutes from nothing to synced.</p>
+
+  <div class="grid">
+    <div class="card"><h3>Precise</h3><p>Combines several of the internet's most trusted time sources and compensates for network delay, so results are typically within a few milliseconds.</p></div>
+    <div class="card"><h3>Always Current</h3><p>The clock is tracked continuously in the background. Every request is answered instantly, with no lookup delay.</p></div>
+    <div class="card"><h3>Lightweight</h3><p>One small Node process. Runs comfortably on a 1 GB free-tier cloud server.</p></div>
+  </div>
+
+  <h2>What You Need</h2>
+  <ul>
+    <li>A Linux server (Ubuntu or Debian) with a public IP address. A free Oracle Cloud server works; steps are below.</li>
+    <li>Inbound <strong>UDP 123</strong> (time) and <strong>TCP 8787</strong> (web API) allowed to that server.</li>
+  </ul>
+
+  <h2>Set Up the Server</h2>
+  <ol class="steps">
+    <li><strong>Create a server</strong>
+      Use any Ubuntu or Debian server. On Oracle Cloud Always Free: <em>Compute → Instances → Create instance</em>, image <strong>Canonical Ubuntu 22.04 Minimal</strong>, shape <strong>VM.Standard.E2.1.Micro</strong>, let it create a new public network, and download the SSH key it generates. When it shows <em>Running</em>, copy its <strong>Public IP address</strong>.
+    </li>
+    <li><strong>Allow the two ports in the cloud firewall</strong>
+      On Oracle Cloud: open the instance, click its subnet, then <em>Default Security List → Add Ingress Rules</em>. Add two rules with source <code>0.0.0.0/0</code>:
+      <table>
+        <tr><th>Protocol</th><th>Destination port</th></tr>
+        <tr><td>UDP</td><td>123</td></tr>
+        <tr><td>TCP</td><td>8787</td></tr>
+      </table>
+    </li>
+    <li><strong>Connect to the server</strong>
+<pre><code>ssh -i path/to/your-key.key ubuntu@YOUR.SERVER.IP</code></pre>
+      On Windows, first run <code>icacls "path\to\your-key.key" /inheritance:r /grant:r "%USERNAME%:R"</code> so SSH accepts the key.
+    </li>
+    <li><strong>Run the installer</strong>
+      One command installs everything: Node.js, a 4 GB swap file on small servers, the server's own firewall rules, and a background service that starts on boot.
+<pre><code>curl -fsSL https://raw.githubusercontent.com/ArthWarrior3201/FastFlare/main/deploy/install.sh | sudo bash</code></pre>
+      When it finishes it prints your server's address and the exact commands for Windows.
+    </li>
+    <li><strong>Check that it works</strong>
+      Open this in a browser (use your IP):
+<pre><code>http://YOUR.SERVER.IP:8787/time?tz=Asia/Kolkata</code></pre>
+      The reply should contain <code>"synced": true</code>. If the page does not load, recheck step 2.
+    </li>
+  </ol>
+
+  <h2>Run the Server on macOS or Windows Instead</h2>
+  <p>No cloud server? Any always-on computer on your network can host FastFlare. Other devices on the same network then use that computer's address as their time server.</p>
+  <h3>macOS</h3>
+<pre><code>curl -fsSL https://raw.githubusercontent.com/ArthWarrior3201/FastFlare/main/deploy/install.command | bash</code></pre>
+  <p>Or download <a href="https://github.com/ArthWarrior3201/FastFlare/blob/main/deploy/install.command"><code>install.command</code></a> and double-click it (if macOS blocks it, run <code>chmod +x install.command</code> first or use <code>bash install.command</code>). It installs Node.js if needed and sets up a background service that starts at boot. If macOS asks about incoming connections for "node", choose <strong>Allow</strong>.</p>
+  <h3>Windows</h3>
+  <p>Open PowerShell <strong>as administrator</strong> and run:</p>
+<pre><code>irm https://raw.githubusercontent.com/ArthWarrior3201/FastFlare/main/deploy/install.ps1 | iex</code></pre>
+  <p>Or download <a href="https://github.com/ArthWarrior3201/FastFlare/blob/main/deploy/install.cmd"><code>install.cmd</code></a> and double-click it. It installs Node.js if needed, opens the firewall ports and starts FastFlare at every boot. To make a Windows PC take its time from an existing FastFlare server in one step, run <code>install.cmd -Client SERVER.IP</code>. To remove FastFlare: <code>install.cmd -Uninstall</code>.</p>
+  <p>The PC running FastFlare cannot use itself as its own time source; point your other devices at its address instead.</p>
+
+  <h2>Point Your Devices at It</h2>
+
+  <h3>Windows</h3>
+  <p>Open Command Prompt <strong>as administrator</strong> and run (replace the IP):</p>
+<pre><code>w32tm /config /manualpeerlist:"YOUR.SERVER.IP,0x8" /syncfromflags:manual /reliable:no /update
+net stop w32time && net start w32time
+w32tm /resync /force</code></pre>
+  <p>Confirm with <code>w32tm /query /status</code> (the source should be your server) and <code>w32tm /stripchart /computer:YOUR.SERVER.IP /samples:5 /dataonly</code>, which prints the difference between your PC and the server in seconds. To go back to Windows' default source later: <code>w32tm /config /manualpeerlist:"time.windows.com,0x8" /syncfromflags:manual /update</code>, then restart the Windows Time service.</p>
+
+  <h3>macOS</h3>
+  <p><em>System Settings → General → Date &amp; Time → Source → Set</em>, then enter your server's IP address. Or from Terminal: <code>sudo systemsetup -setnetworktimeserver YOUR.SERVER.IP</code>.</p>
+
+  <h3>Linux</h3>
+  <p>With chrony, add <code>server YOUR.SERVER.IP iburst</code> to <code>/etc/chrony/chrony.conf</code> and run <code>sudo systemctl restart chrony</code>. With systemd-timesyncd, set <code>NTP=YOUR.SERVER.IP</code> in <code>/etc/systemd/timesyncd.conf</code> and run <code>sudo systemctl restart systemd-timesyncd</code>.</p>
+
+  <h2>Web API</h2>
+<pre><code>GET /time?tz=Asia/Kolkata
+
+{
+  "unixMs": 1795347120123,
+  "utc": "2026-11-22T09:32:00.123Z",
+  "timeZone": "Asia/Kolkata",
+  "abbreviation": "GMT+5:30",
+  "offsetMinutes": 330,
+  "local": "2026-11-22T15:02:00.123+05:30",
+  "synced": true,
+  "uncertaintyMs": 4.3
+}</code></pre>
+  <p><code>tz</code> is any IANA time zone name (<code>America/New_York</code>, <code>Europe/London</code>, <code>UTC</code>) and defaults to UTC. <code>uncertaintyMs</code> is the current error bound. Add <code>?fresh=1</code> to trigger an extra sync before answering (limited to one every 2 seconds). <code>GET /time/status</code> reports sync health.</p>
+<pre><code>// JavaScript
+const t = await (await fetch('http://YOUR.SERVER.IP:8787/time?tz=Asia/Kolkata')).json();
+console.log(t.local);</code></pre>
+
+  <h2>No UDP? Use a Web Host</h2>
+  <p>Some hosts (Render, Vercel and similar) only provide HTTP, which Windows cannot use as a time source directly. Deploy FastFlare there (the repository includes a <code>render.yaml</code>) and sync Windows over HTTPS instead. In an administrator PowerShell:</p>
+<pre><code>powershell -ExecutionPolicy Bypass -File windows-sync.ps1 -Server https://your-app.onrender.com -Install</code></pre>
+  <p>The script, <a href="https://github.com/ArthWarrior3201/FastFlare/blob/main/tools/windows-sync.ps1"><code>tools/windows-sync.ps1</code></a>, corrects the clock every 15 minutes. Expect tens of milliseconds of accuracy with this method, compared with a few using the server above.</p>
+
+  <h2>Updating</h2>
+  <p>Run the installer command again. It updates the code, keeps your settings and restarts the service. Logs: <code>sudo journalctl -u fastflare -f</code>.</p>
+
+  <h2>Settings</h2>
+  <p>Stored in <code>/etc/fastflare.env</code> on the server. Restart with <code>sudo systemctl restart fastflare</code> after editing.</p>
+  <table>
+    <tr><th>Variable</th><th>Default</th><th>Meaning</th></tr>
+    <tr><td><code>FF_TIME_PROVIDERS</code></td><td>Google, Apple, Windows, Cloudflare, NIST, pool.ntp.org</td><td>Comma-separated list of upstream NTP hosts (<code>host</code> or <code>host:port</code>).</td></tr>
+    <tr><td><code>FF_TIME_POLL_MS</code></td><td>32000</td><td>How often the clock is re-checked in the background.</td></tr>
+    <tr><td><code>FF_TIME_TOLERANCE_MS</code></td><td>50</td><td>Maximum disagreement between sources before one is set aside for that check.</td></tr>
+    <tr><td><code>NTP_PORT</code></td><td>123</td><td>UDP port for the time server. Set <code>FF_NTP=0</code> to turn the NTP server off and keep the web API only.</td></tr>
+    <tr><td><code>PORT</code></td><td>8787</td><td>Web API port.</td></tr>
+  </table>
+
+  <h2>Troubleshooting</h2>
+  <table>
+    <tr><th>Problem</th><th>Fix</th></tr>
+    <tr><td>The web API does not load</td><td>Check the TCP 8787 rule in your cloud firewall, then <code>sudo systemctl status fastflare</code>.</td></tr>
+    <tr><td><code>"synced": false</code> for more than a minute</td><td>The server cannot reach public time servers. Check outbound UDP 123 and run <code>sudo journalctl -u fastflare -n 50</code>.</td></tr>
+    <tr><td>Windows: "no time data available" or the stripchart times out</td><td>Check the UDP 123 rule in your cloud firewall. Some office or school networks block NTP; try another network.</td></tr>
+    <tr><td>Installer says port 123 is busy</td><td>Another time service owns it. Stop it (<code>sudo systemctl disable --now chrony</code>) and restart FastFlare.</td></tr>
+  </table>
+</main>
+<footer>FastFlare</footer>
+</body>
+</html>

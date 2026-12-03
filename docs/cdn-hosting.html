@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Host Your Own CDN · FastFlare</title>
+<title>CDN API and Self-Hosting · FastFlare</title>
 <meta name="description" content="Run the FastFlare CDN on your own server: storage on the server and GitHub, delivery through Vercel's edge network.">
 <link rel="icon" type="image/svg+xml" href="assets/favicon.svg">
 <link rel="stylesheet" href="assets/style.css">
@@ -26,7 +26,7 @@
   </nav>
 </header>
 <main>
-  <h1>Host Your Own <em>CDN</em></h1>
+  <h1>CDN API and <em>Self-Hosting</em></h1>
   <p class="lead">Run the FastFlare CDN on your own server. Files are encrypted on upload and stored on the server or a GitHub branch; downloads are decrypted and delivered by Vercel's edge network, close to every visitor.</p>
 
   <h2>Where Files Are Stored</h2>
@@ -70,6 +70,15 @@
     </li>
   </ol>
 
+  <h2>Download API</h2>
+  <table>
+    <tr><th>Request</th><th>Returns</th></tr>
+    <tr><td><code>GET /cdn/ID?key=KEY</code></td><td>Every file in the upload: a single file as itself, several as a <code>.zip</code>.</td></tr>
+    <tr><td><code>GET /cdn/ID/NAME?key=KEY</code></td><td>One file, with <code>Range</code> support for resuming and seeking.</td></tr>
+    <tr><td><code>GET /cdn/ID?key=KEY&amp;files=a.png,b.css</code></td><td>Only the listed files.</td></tr>
+    <tr><td><code>GET /cdn/ID?key=KEY&amp;list=1</code></td><td>The file list as JSON.</td></tr>
+  </table>
+  <p>The key can also be sent as an <code>X-FF-Key</code> header, which keeps it out of URLs and logs.</p>
   <h2>Owner API</h2>
   <table>
     <tr><th>Request</th><th>What it does</th></tr>
