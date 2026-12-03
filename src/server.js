@@ -47,7 +47,15 @@ export async function createApp(overrides = {}) {
   });
   config.cdn.dir = config.cdn.dir || path.join(config.dataDir, 'cdn');
   config.cdn.publicUrl = config.publicUrl;
-  const cdn = createCdn({ config, log, fetchImpl: overrides.fetchImpl, verifyHuman: (token) => captcha.siteverify({ secret: cdnSite.secret, token }).success === true });
+  // A CDN problem (for example a storage folder it may not write to) must never take the rest of
+  // FastFlare down: the CDN answers 503 and everything else keeps running.
+  let cdn;
+  try {
+    cdn = createCdn({ config, log, fetchImpl: overrides.fetchImpl, verifyHuman: (token) => captcha.siteverify({ secret: cdnSite.secret, token }).success === true });
+  } catch (e) {
+    console.error(`FastFlare CDN is off: ${e.message}. Set FF_DATA_DIR to a folder the service can write to.`);
+    cdn = { handle: () => { throw httpError(503, 'cdn_unavailable'); } };
+  }
   const envtime = new EnvTime({ ...config.envtime, query: overrides.timeQuery, log });
 
   function serveStatic(req, res, pathname) {
