@@ -7,19 +7,19 @@ mod mac {
     #[link(name = "CoreGraphics", kind = "framework")]
     extern "C" {
         fn CGPreflightScreenCaptureAccess() -> bool;
-        fn CGRequestScreenCaptureAccess() -> bool;
     }
     #[link(name = "ApplicationServices", kind = "framework")]
     extern "C" {
         fn AXIsProcessTrusted() -> bool;
     }
+    /// The quick system check can say "no" for apps without an Apple signature even when allowed,
+    /// so also check what actually matters: whether other apps' windows are visible to us.
     pub fn screen() -> bool {
-        unsafe { CGPreflightScreenCaptureAccess() }
-    }
-    pub fn request_screen() {
-        unsafe {
-            CGRequestScreenCaptureAccess();
+        if unsafe { CGPreflightScreenCaptureAccess() } {
+            return true;
         }
+        let me = std::process::id();
+        xcap::Window::all().map(|all| all.iter().any(|w| w.pid().map(|p| p != me).unwrap_or(false))).unwrap_or(false)
     }
     pub fn accessibility() -> bool {
         unsafe { AXIsProcessTrusted() }
@@ -42,13 +42,10 @@ pub fn missing() -> Vec<&'static str> {
     v
 }
 
-/// Asks macOS for a permission: shows the system prompt where possible and opens the right Settings page.
+/// Opens the right page of System Settings. Only when the person clicks the button; never on its own.
 pub fn request(kind: &str) {
     #[cfg(target_os = "macos")]
     {
-        if kind == "screen" {
-            mac::request_screen();
-        }
         let pane = match kind {
             "screen" => "Privacy_ScreenCapture",
             "accessibility" => "Privacy_Accessibility",

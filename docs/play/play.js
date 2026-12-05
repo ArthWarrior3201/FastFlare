@@ -369,7 +369,7 @@
       $('perm-access').classList.toggle('hidden', miss.indexOf('accessibility') < 0);
       $('perm-text').textContent = (miss.indexOf('screen') >= 0 ? 'Screen Recording lets Blaze show the game to players. ' : '') +
         (miss.indexOf('accessibility') >= 0 ? 'Accessibility lets players control the game. ' : '') +
-        'Turn Blaze on in System Settings → Privacy & Security, then quit Blaze (menu bar → Quit) and open it again.';
+        'In System Settings → Privacy & Security, remove Blaze from the list with –, add it again with + and switch it on. Then quit Blaze (menu bar → Quit) and open it again.';
       var ul = $('games'); ul.innerHTML = '';
       if (!st.steam) { $('games-note').textContent = 'Steam was not found on this PC. Blaze shares games installed through Steam.'; return; }
       if (!st.games.length) { $('games-note').textContent = 'No installed Steam games were found.'; return; }
@@ -416,7 +416,8 @@
     $('refresh-games').onclick = function () { inv('refresh_games').then(refresh); };
     $('perm-screen').onclick = function () { inv('request_permission', { kind: 'screen' }); };
     $('perm-access').onclick = function () { inv('request_permission', { kind: 'accessibility' }); };
-    window.addEventListener('focus', refresh);
+    var lastFocus = 0;
+    window.addEventListener('focus', function () { if (Date.now() - lastFocus > 3000) { lastFocus = Date.now(); refresh(); } });
     T.event.listen('host-status', function (e) { renderStatus(e.payload); });
     refresh();
   }

@@ -19,7 +19,8 @@ mod desktop {
         "desktop"
     }
 
-    #[tauri::command]
+    // Commands run off the main thread so the window never freezes.
+    #[tauri::command(async)]
     fn host_state(h: State<H>) -> Value {
         let s = h.0.settings.lock().unwrap().clone();
         serde_json::json!({
@@ -32,16 +33,13 @@ mod desktop {
         })
     }
 
-    #[tauri::command]
+    #[tauri::command(async)]
     fn request_permission(kind: String) {
         crate::host::perms::request(&kind);
     }
 
-    #[tauri::command]
+    #[tauri::command(async)]
     fn set_hosting(app: AppHandle, h: State<H>, on: bool) -> Status {
-        if on && crate::host::perms::missing().contains(&"screen") {
-            crate::host::perms::request("screen");
-        }
         h.0.settings.lock().unwrap().hosting = on;
         h.0.save_settings();
         if !on {

@@ -412,12 +412,6 @@ impl Host {
 
     async fn stream(self: Arc<Self>, app: &AppHandle, session: &str, game: &steam::Game, signals: &mut tokio::sync::mpsc::UnboundedReceiver<Value>, cancel: Arc<AtomicBool>, ice: &Value) -> Result<(), String> {
         let (id, secret) = self.creds();
-        // macOS hides other apps' windows from apps without Screen Recording permission:
-        // fail at once with a clear reason instead of starting a game that can't be shown.
-        if perms::missing().contains(&"screen") {
-            perms::request("screen");
-            return Err("host_needs_permission".into());
-        }
         // Launch through Steam and wait for the game's window.
         match std::env::var("BLAZE_TEST_LAUNCH") {
             // Testing without Steam: run a program from the game's folder instead.
@@ -449,6 +443,10 @@ impl Host {
                 if let Some(w) = capture::find_window_named(&game.name) {
                     break w;
                 }
+            }
+            // Still nothing after a while and this Mac can't see other apps' windows: tell the player now.
+            if started.elapsed() > Duration::from_secs(25) && perms::missing().contains(&"screen") {
+                return Err("host_needs_permission".into());
             }
             if std::env::var("BLAZE_DEBUG").is_ok() && started.elapsed().as_secs() % 10 == 0 {
                 eprintln!("[blaze] waiting for {} (install dir {}): game processes {:?}", game.name, game.install_dir.display(), pids);
