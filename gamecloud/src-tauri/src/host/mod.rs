@@ -749,6 +749,9 @@ fn close_game(game: &steam::Game) {
     let mut sys = sysinfo::System::new();
     sys.refresh_processes(sysinfo::ProcessesToUpdate::All, true);
     let pids = steam::game_pids(&sys, game);
+    if std::env::var("BLAZE_DEBUG").is_ok() {
+        eprintln!("[blaze] closing game, processes {pids:?}");
+    }
     #[cfg(windows)]
     for pid in &pids {
         let _ = std::process::Command::new("taskkill").args(["/PID", &pid.to_string()]).status();

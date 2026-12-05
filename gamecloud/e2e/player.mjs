@@ -75,7 +75,7 @@ for (let i = 0; i < 30; i++) {
   still = execSync("pgrep -f blaze-test-game || true").toString().trim();
   if (!still) break;
 }
-console.log('game process after leaving:', still ? 'STILL RUNNING ' + still : 'closed');
+console.log('game process after leaving:', still ? 'STILL RUNNING ' + still + '\n' + execSync('ps -o pid,ppid,stat,args -p ' + still.split(/\s+/).join(',') + ' || true').toString() : 'closed');
 await browser.close();
 if (still) process.exit(1);
 console.log('PASS: listed, streamed, typed, and closed after leaving');
