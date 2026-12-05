@@ -72,7 +72,7 @@ await page.locator('#h-leave').click();
 let still = '';
 for (let i = 0; i < 30; i++) {
   await page.waitForTimeout(1000);
-  still = execSync("pgrep -f blaze-test-game || true").toString().trim();
+  still = execSync("pgrep -f '[b]laze-test-game' || true").toString().trim();
   if (!still) break;
 }
 console.log('game process after leaving:', still ? 'STILL RUNNING ' + still + '\n' + execSync('ps -o pid,ppid,stat,args -p ' + still.split(/\s+/).join(',') + ' || true').toString() : 'closed');
