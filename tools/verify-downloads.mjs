@@ -12,6 +12,8 @@ let failed = 0;
 for (const [html, json, dir] of [['shield.html', 'downloads/shield.json', 'downloads/'], ['blaze.html', 'downloads/blaze/blaze.json', 'downloads/blaze/']]) {
   const manifest = await (await fetch(`${base}/${json}`, { cache: 'no-store' })).json();
   await page.goto(`${base}/${html}`, { waitUntil: 'networkidle' });
+  await page.waitForFunction(() => window.__ffMirror && window.__ffMirror.ready, null, { timeout: 10000 }).catch(() => {});
+  console.log(`${html}: CDN has ${await page.evaluate(() => Object.keys((window.__ffMirror || {}).files || {}).length)} current file(s)`);
   for (const f of manifest.files) {
     const link = page.locator(`a[href="${dir}${f.file}"]`).first();
     try {
@@ -22,7 +24,8 @@ for (const [html, json, dir] of [['shield.html', 'downloads/shield.json', 'downl
       const sha = crypto.createHash('sha256').update(fs.readFileSync(p)).digest('hex');
       const size = fs.statSync(p).size;
       if (sha !== f.sha256 || size !== f.bytes) throw new Error(`content differs (${size} bytes)`);
-      console.log(`OK    ${f.file} (${size} bytes, saved as ${dl.suggestedFilename()})`);
+      const from = await page.evaluate(() => ((window.__ffMirror || {}).used || []).slice(-1)[0] || '').catch(() => '');
+      console.log(`OK    ${f.file} (${size} bytes, saved as ${dl.suggestedFilename()}, from ${from.split(' ')[1] || 'site'})`);
     } catch (e) {
       failed++;
       console.log(`FAIL  ${f.file}: ${e.message}`);

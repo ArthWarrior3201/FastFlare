@@ -1,0 +1,6 @@
+{
+  "note": "Downloads are served from the FastFlare CDN first. A file is used from the CDN only when the upload has the same name and size as the current build; otherwise this site's own copy is used.",
+  "base": "https://fastflare-vercel.vercel.app",
+  "bundle": "2LwL-59nYaRDUf5o",
+  "key": "ffk_j-DMLLWIMxmjo_QSt_0nODXDASVGKi_xQb2CZpJ4cI4"
+}
