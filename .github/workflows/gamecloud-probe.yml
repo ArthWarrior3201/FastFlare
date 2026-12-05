@@ -1,0 +1,22 @@
+name: GameCloud probe
+on: workflow_dispatch
+jobs:
+  probe:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: dtolnay/rust-toolchain@stable
+      - run: |
+          cargo new probe -q && cd probe
+          cargo add xcap openh264 webrtc enigo sysinfo active-win-pos-rs glob tokio bytes -q
+          cargo fetch -q
+          grep -E '^name = "(xcap|openh264|webrtc|enigo|sysinfo|active-win-pos-rs|image|tauri)"' -A1 Cargo.lock | grep -E "name|version" | paste - - 
+          R=$(ls -d ~/.cargo/registry/src/*/ | head -1)
+          echo "=== xcap"; grep -rhn "pub fn " $R/xcap-*/src/window.rs | head -40
+          echo "=== openh264 encoder"; grep -rhn "pub fn \|pub const fn " $R/openh264-0*/src/encoder.rs | head -60
+          echo "=== openh264 formats"; ls $R/openh264-0*/src/formats/; grep -rhn "pub fn \|pub struct" $R/openh264-0*/src/formats/*.rs | head -40
+          echo "=== openh264 lib"; grep -rhn "pub fn \|pub use\|pub mod" $R/openh264-0*/src/lib.rs | head -20
+          echo "=== enigo"; grep -rhn "pub fn \|fn key\|fn button\|fn move_mouse\|fn scroll\|pub enum Key\b" $R/enigo-*/src/lib.rs $R/enigo-*/src/agent.rs 2>/dev/null | head -40
+          grep -rhn "pub enum Coordinate\|pub enum Direction\|pub enum Button\|pub enum Axis" -A8 $R/enigo-*/src/lib.rs | head -50
+          echo "=== active-win"; grep -rhn "pub fn \|pub struct\|pub [a-z_]*:" $R/active-win-pos-rs-*/src/lib.rs $R/active-win-pos-rs-*/src/common/*.rs 2>/dev/null | head -20
+          echo "=== sysinfo process"; grep -rhn "pub fn exe\|pub fn cmd\|pub fn refresh_processes\|pub fn new_all\|pub fn processes\b" $R/sysinfo-*/src/common/*.rs | head -10
+          echo "=== webrtc sample"; grep -rhn "pub struct Sample" -A12 $R/webrtc-media-*/src/lib.rs | head -16
