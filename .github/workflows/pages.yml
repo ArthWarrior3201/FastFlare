@@ -58,3 +58,17 @@ jobs:
           path: _site
       - id: deployment
         uses: actions/deploy-pages@v4
+
+  verify-downloads:
+    needs: deploy
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --no-save --no-audit --no-fund playwright-core@1
+      - name: Download every installer from the live site in Chrome
+        run: |
+          sleep 30
+          node tools/verify-downloads.mjs https://arthwarrior3201.github.io/FastFlare
