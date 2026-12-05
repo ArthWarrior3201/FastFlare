@@ -38,7 +38,18 @@ console.log('video playing at', size.join('x'));
 // Type into the game through the stream.
 await page.mouse.click(640, 360);
 await page.waitForTimeout(800);
-await page.keyboard.type('echo BLAZE_INPUT_OK > /tmp/blaze-input.txt', { delay: 40 });
+// Type like a person on a real keyboard: Shift is held for capitals and symbols.
+const SHIFTED = { '>': 'Period', '_': 'Minus' };
+const PLAIN = { ' ': 'Space', '.': 'Period', '/': 'Slash', '-': 'Minus' };
+for (const ch of 'echo BLAZE_INPUT_OK > /tmp/blaze-input.txt') {
+  let key;
+  if (SHIFTED[ch]) key = 'Shift+' + SHIFTED[ch];
+  else if (PLAIN[ch]) key = PLAIN[ch];
+  else if (/[A-Z]/.test(ch)) key = 'Shift+Key' + ch;
+  else if (/[a-z]/.test(ch)) key = 'Key' + ch.toUpperCase();
+  else key = ch;
+  await page.keyboard.press(key, { delay: 25 });
+}
 await page.keyboard.press('Enter');
 await page.waitForTimeout(2500);
 await page.screenshot({ path: 'stream.png' });
