@@ -160,6 +160,13 @@ fn handle_threat(app: &AppHandle, t: &scan::Threat) {
     }
 }
 
+/// Downloads and Desktop, falling back to the usual folder names when the system does not say.
+fn watched_folders() -> Vec<PathBuf> {
+    let home = dirs::home_dir();
+    let pick = |d: Option<PathBuf>, name: &str| d.or_else(|| home.as_ref().map(|h| h.join(name))).filter(|p| p.is_dir());
+    [pick(dirs::download_dir(), "Downloads"), pick(dirs::desktop_dir(), "Desktop")].into_iter().flatten().collect()
+}
+
 fn start_watch(app: &AppHandle) {
     let s = app.state::<Shield>();
     let (tx, rx) = std::sync::mpsc::channel::<PathBuf>();
@@ -176,7 +183,7 @@ fn start_watch(app: &AppHandle) {
         Ok(w) => w,
         Err(_) => return,
     };
-    for d in [dirs::download_dir(), dirs::desktop_dir()].into_iter().flatten() {
+    for d in watched_folders() {
         let _ = watcher.watch(&d, RecursiveMode::NonRecursive);
     }
     *s.watcher.lock().unwrap() = Some(watcher);
@@ -369,7 +376,7 @@ fn open_external(app: AppHandle, url: String) {
 /// protection can be seen working.
 #[tauri::command]
 fn create_test_file() -> Result<String, String> {
-    let dir = dirs::download_dir().ok_or("No Downloads folder found.")?;
+    let dir = watched_folders().into_iter().next().ok_or("No Downloads folder found.")?;
     let path = dir.join("fastflare-test-eicar.com");
     let body = [
         "X5O!P%@AP[4\\PZX54(P^)7CC)7}$",

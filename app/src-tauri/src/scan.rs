@@ -203,3 +203,47 @@ pub fn run(db: Arc<Db>, roots: Vec<(PathBuf, usize)>, cancel: Arc<AtomicBool>, r
     let threats = threats.lock().map(|t| t.clone()).unwrap_or_default();
     ScanOutcome { files: files.load(Ordering::Relaxed), threats, seconds: started.elapsed().as_secs_f64(), cancelled: cancel.load(Ordering::Relaxed) }
 }
+
+#[cfg(test)]
+mod tests {
+    //! Run in CI on Windows, macOS and Linux against the real threat database:
+    //!   FF_SHIELD_DB=path/to/shield.db.gz FF_CLEAN_DIRS="dir1;dir2" cargo test --release --lib
+    use super::*;
+
+    fn db() -> Option<Arc<Db>> {
+        let path = std::env::var("FF_SHIELD_DB").ok()?;
+        let gz = fs::read(path).expect("read database");
+        Some(Arc::new(Db::parse_gz(&gz).expect("parse database")))
+    }
+
+    #[test]
+    fn finds_the_eicar_test_file() {
+        let Some(db) = db() else { return };
+        let dir = std::env::temp_dir().join("ff-shield-test");
+        fs::create_dir_all(&dir).unwrap();
+        let f = dir.join("eicar.com");
+        fs::write(&f, ["X5O!P%@AP[4\\PZX54(P^)7CC)7}$", "EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*"].concat()).unwrap();
+        let t = check_file(&db, &f).expect("EICAR must be detected");
+        assert!(t.name.contains("EICAR"), "{}", t.name);
+        fs::write(&f, "an ordinary text file").unwrap();
+        assert!(check_file(&db, &f).is_none(), "an ordinary file must not be flagged");
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn ordinary_programs_and_scripts_are_not_flagged() {
+        let Some(db) = db() else { return };
+        let dirs: Vec<(PathBuf, usize)> = std::env::var("FF_CLEAN_DIRS")
+            .unwrap_or_default()
+            .split(';')
+            .filter(|s| !s.is_empty())
+            .map(|s| (PathBuf::from(s), 3))
+            .filter(|(p, _)| p.exists())
+            .collect();
+        assert!(!dirs.is_empty(), "set FF_CLEAN_DIRS");
+        let out = run(db.clone(), dirs, Arc::new(AtomicBool::new(false)), |_| {});
+        eprintln!("checked {} ordinary system files in {:.1}s ({} signatures)", out.files, out.seconds, db.total());
+        assert!(out.files > 500, "too few files checked: {}", out.files);
+        assert!(out.threats.is_empty(), "false positives: {:?}", out.threats.iter().map(|t| (&t.path, &t.name)).collect::<Vec<_>>());
+    }
+}

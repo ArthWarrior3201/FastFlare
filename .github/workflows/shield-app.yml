@@ -45,6 +45,17 @@ jobs:
           sudo apt-get install -y -qq libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libgtk-3-dev patchelf
       - run: npm install --no-audit --no-fund
       - run: npx tauri icon icon.png
+      - name: Test detection against the live threat data (no false alarms on system files)
+        shell: bash
+        run: |
+          curl -fsSL https://arthwarrior3201.github.io/FastFlare/shield/shield.db.gz -o shield.db.gz
+          case "$RUNNER_OS" in
+            Windows) dirs='C:\Windows\System32;C:\Program Files\Git\usr\bin;C:\Program Files\nodejs' ;;
+            macOS) dirs='/usr/bin;/bin;/usr/sbin;/Applications/Safari.app' ;;
+            Linux) dirs='/usr/bin;/usr/sbin;/usr/lib/python3;/etc' ;;
+          esac
+          cd src-tauri
+          FF_SHIELD_DB=../shield.db.gz FF_CLEAN_DIRS="$dirs" cargo test --release --lib -- --nocapture
       - run: npx tauri build ${{ matrix.args }}
       - name: Collect installers
         shell: bash
@@ -63,6 +74,31 @@ jobs:
               cp "$(find $B -path '*bundle/rpm/*.rpm' | head -1)" out/fastflare-shield.x86_64.rpm ;;
           esac
           ls -la out
+      - name: Run the Linux app and check real-time protection
+        if: runner.os == 'Linux'
+        run: |
+          set -x
+          sudo apt-get install -y -qq ./out/fastflare-shield_amd64.deb xvfb imagemagick dbus-x11 >/dev/null
+          mkdir -p ~/Downloads ~/Desktop
+          export DISPLAY=:99
+          Xvfb :99 -screen 0 1280x800x24 >/dev/null 2>&1 &
+          sleep 2
+          dbus-launch --exit-with-session fastflare-shield > app.log 2>&1 &
+          db=~/.local/share/io.github.arthwarrior3201.shield/shield.db.gz
+          for i in $(seq 1 60); do [ -f "$db" ] && break; sleep 1; done
+          ls -la ~/.local/share/io.github.arthwarrior3201.shield/
+          test -f "$db"
+          sleep 3
+          printf '%s' 'X5O!P%@AP[4\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*' > ~/Downloads/test-eicar.com
+          sha256sum ~/Downloads/test-eicar.com
+          for i in $(seq 1 15); do [ ! -f ~/Downloads/test-eicar.com ] && break; sleep 1; done
+          import -window root screenshot.png
+          echo "SCREENSHOT_BEGIN"; base64 -w0 screenshot.png; echo; echo "SCREENSHOT_END"
+          cat app.log | tail -20
+          ls -la ~/.local/share/io.github.arthwarrior3201.shield/quarantine/
+          test ! -f ~/Downloads/test-eicar.com
+          ls ~/.local/share/io.github.arthwarrior3201.shield/quarantine/*.ffq
+          echo "Real-time protection quarantined the test file."
       - uses: actions/upload-artifact@v4
         with:
           name: shield-${{ runner.os }}
