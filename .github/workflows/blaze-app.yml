@@ -88,11 +88,11 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
-      - uses: android-actions/setup-android@v3
-      - name: Android SDK and NDK
+      - name: Android SDK and NDK (preinstalled on the runner)
         run: |
-          sdkmanager --install "ndk;27.0.12077973" "platforms;android-34" "build-tools;34.0.0" > /dev/null
-          echo "NDK_HOME=$ANDROID_HOME/ndk/27.0.12077973" >> $GITHUB_ENV
+          echo "ANDROID_HOME=$ANDROID_HOME"; ls $ANDROID_HOME/build-tools | tail -3; ls $ANDROID_HOME/platforms | tail -3
+          echo "NDK_HOME=$ANDROID_NDK_LATEST_HOME" >> $GITHUB_ENV
+          echo "BUILD_TOOLS=$ANDROID_HOME/build-tools/$(ls $ANDROID_HOME/build-tools | sort -V | tail -1)" >> $GITHUB_ENV
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android,i686-linux-android
@@ -124,7 +124,7 @@ jobs:
           fi
           apk=$(find src-tauri/gen/android -name '*universal*release*unsigned*.apk' -o -name '*release-unsigned.apk' | head -1)
           echo "unsigned: $apk"
-          BT=$ANDROID_HOME/build-tools/34.0.0
+          BT=$BUILD_TOOLS
           $BT/zipalign -f -p 4 "$apk" aligned.apk
           $BT/apksigner sign --ks ~/blaze-signing/ks.jks --ks-pass file:$HOME/blaze-signing/pass --out out/Blaze.apk aligned.apk
           $BT/apksigner verify --print-certs out/Blaze.apk | head -3

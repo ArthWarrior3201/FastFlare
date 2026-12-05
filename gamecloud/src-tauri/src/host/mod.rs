@@ -441,7 +441,10 @@ impl Host {
         m.register_default_codecs().map_err(|e| e.to_string())?;
         let mut registry = Registry::new();
         registry = register_default_interceptors(registry, &mut m).map_err(|e| e.to_string())?;
-        let api = APIBuilder::new().with_media_engine(m).with_interceptor_registry(registry).build();
+        // Resolve the private ".local" addresses browsers use for players on the same network.
+        let mut se = webrtc::api::setting_engine::SettingEngine::default();
+        se.set_ice_multicast_dns_mode(webrtc::ice::mdns::MulticastDnsMode::QueryOnly);
+        let api = APIBuilder::new().with_media_engine(m).with_interceptor_registry(registry).with_setting_engine(se).build();
         let config = RTCConfiguration {
             ice_servers: vec![RTCIceServer { urls: vec!["stun:stun.l.google.com:19302".into(), "stun:stun.cloudflare.com:3478".into()], ..Default::default() }],
             ..Default::default()
