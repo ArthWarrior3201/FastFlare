@@ -61,6 +61,9 @@ jobs:
             macOS)
               cp "$(find $B -path '*bundle/dmg/*.dmg' | head -1)" out/Blaze.dmg
               app="$(find $B -path '*bundle/macos/*.app' -maxdepth 6 -type d | head -1)"
+              # The whole bundle must carry a valid (ad-hoc) signature, or macOS can't keep the app's permissions.
+              codesign --verify --deep --strict --verbose=2 "$app"
+              codesign -dv "$app" 2>&1 | grep -E "Identifier|Signature|Info.plist"
               ditto -c -k --keepParent "$app" out/Blaze-mac.app.zip ;;
             Linux)
               cp "$(find $B -path '*bundle/deb/*.deb' | head -1)" out/blaze_amd64.deb

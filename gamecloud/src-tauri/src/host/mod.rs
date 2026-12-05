@@ -397,8 +397,10 @@ impl Host {
         let result = self.clone().stream(&app, &session, &game, &mut signals, cancel.clone(), &ice).await;
 
         // 2. Close the game and put the host's saves back.
-        self.set_status(&app, "ending", &game.name, "Closing the game and restoring your saves…");
-        {
+        // If this Mac couldn't show the game, nobody played it: leave it open for the host.
+        let unseen = matches!(&result, Err(e) if e == "host_needs_permission");
+        self.set_status(&app, "ending", &game.name, if unseen { "Restoring your saves…" } else { "Closing the game and restoring your saves…" });
+        if !unseen {
             let g = game.clone();
             let _ = tauri::async_runtime::spawn_blocking(move || close_game(&g)).await;
         }

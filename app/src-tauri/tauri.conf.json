@@ -3,7 +3,9 @@
   "productName": "FastFlare Shield",
   "version": "1.0.0",
   "identifier": "io.github.arthwarrior3201.shield",
-  "build": { "frontendDist": "../src" },
+  "build": {
+    "frontendDist": "../src"
+  },
   "app": {
     "withGlobalTauri": true,
     "windows": [
@@ -17,7 +19,9 @@
         "center": true
       }
     ],
-    "security": { "csp": null }
+    "security": {
+      "csp": null
+    }
   },
   "bundle": {
     "active": true,
@@ -27,9 +31,29 @@
     "longDescription": "FastFlare Shield finds known malware without flagging ordinary programs, protects your downloads in real time, and blocks scam, phishing and malware websites in every browser.",
     "publisher": "FastFlare",
     "copyright": "FastFlare",
-    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.icns", "icons/icon.ico"],
-    "windows": { "nsis": { "installMode": "currentUser" } },
-    "linux": { "deb": { "section": "utils" }, "rpm": { "release": "1" } },
-    "macOS": { "minimumSystemVersion": "10.15" }
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser"
+      }
+    },
+    "linux": {
+      "deb": {
+        "section": "utils"
+      },
+      "rpm": {
+        "release": "1"
+      }
+    },
+    "macOS": {
+      "minimumSystemVersion": "10.15",
+      "signingIdentity": "-"
+    }
   }
 }
