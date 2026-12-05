@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#0b0716">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Blaze</title>
+<link rel="icon" type="image/svg+xml" href="blaze.svg">
+<link rel="stylesheet" href="play.css">
+</head>
+<body>
+<header class="top">
+  <a class="logo" href="#" data-tab="play"><img src="blaze.svg" alt=""><span>Blaze</span></a>
+  <nav class="tabs">
+    <button data-tab="play" class="on">Play</button>
+    <button data-tab="host" class="host-only">Host</button>
+  </nav>
+  <a class="getapp web-only" href="../blaze.html">Get the App</a>
+</header>
+
+<main>
+  <!-- PLAY -->
+  <section id="tab-play" class="tab on">
+    <div class="hero">
+      <h1>Play any game. <em>Instantly.</em></h1>
+      <p>Pick a game and Blaze connects you to a gaming PC that has it, straight from this screen. No downloads, no account.</p>
+      <form id="search-form" class="search">
+        <input id="q" type="search" placeholder="Search any game" autocomplete="off" spellcheck="false" enterkeyhint="search">
+        <button class="btn" type="submit">Search</button>
+      </form>
+    </div>
+    <div id="results-wrap" class="hidden">
+      <h2 id="results-title">Results</h2>
+      <div class="grid" id="results"></div>
+    </div>
+    <h2>Ready to Play Now</h2>
+    <div class="grid" id="available"><p class="muted">Looking for games…</p></div>
+    <p class="muted small" id="avail-note"></p>
+  </section>
+
+  <!-- HOST -->
+  <section id="tab-host" class="tab">
+    <div class="host-card">
+      <div>
+        <h1>Share Your Games</h1>
+        <p id="host-status" class="muted">Turn on hosting to let players stream games from this PC.</p>
+      </div>
+      <label class="sw big"><input type="checkbox" id="t-host"><span></span></label>
+    </div>
+    <div id="session-card" class="session-card hidden">
+      <div><b id="sess-title"></b><span id="sess-time" class="muted"></span></div>
+      <button class="btn danger" id="end-session">End Session</button>
+    </div>
+    <div class="panel">
+      <div class="panel-h"><h2>Your Games</h2><button class="link" id="refresh-games">Refresh</button></div>
+      <p class="muted" id="games-note">Choose which games players can play. Blaze finds games installed through Steam.</p>
+      <ul class="games" id="games"></ul>
+    </div>
+    <div class="panel">
+      <h2>How Your PC Stays Safe</h2>
+      <ul class="ticks">
+        <li><b>Only the game is shared.</b> Players see the game's window, never your desktop or other apps.</li>
+        <li><b>Only game input.</b> Keys and clicks reach the game only while it is in front, the mouse is kept inside the game, and system shortcuts (Windows key, Alt+Tab, Alt+F4, the Steam overlay) are blocked.</li>
+        <li><b>Your saves come back.</b> Blaze copies your saves before each session and puts them back afterwards, so nobody can overwrite your progress.</li>
+        <li><b>You are in charge.</b> End any session instantly with <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>B</kbd>, the button above, or the tray icon.</li>
+      </ul>
+    </div>
+    <div class="panel">
+      <h2>Hosting Settings</h2>
+      <div class="row-set"><div><b>Start With My Computer</b><p class="muted">Host in the background whenever you sign in.</p></div><label class="sw"><input type="checkbox" id="t-auto"><span></span></label></div>
+      <div class="row-set"><div><b>Longest Session</b><p class="muted">Sessions end automatically after this long.</p></div>
+        <select id="max-min"><option value="30">30 minutes</option><option value="60">1 hour</option><option value="120">2 hours</option><option value="180">3 hours</option></select></div>
+      <p class="muted small">For the best picture, run games in windowed or borderless mode; exclusive full screen cannot be captured. On a Mac, allow Blaze under Screen Recording and Accessibility in System Settings → Privacy &amp; Security.</p>
+    </div>
+  </section>
+</main>
+
+<!-- Connecting / no host -->
+<div id="connect" class="overlay hidden">
+  <div class="connect-box">
+    <img id="c-art" alt="">
+    <h2 id="c-title"></h2>
+    <div class="steps">
+      <div data-step="find"><i></i>Finding a host</div>
+      <div data-step="launch"><i></i>Starting the game</div>
+      <div data-step="link"><i></i>Connecting</div>
+    </div>
+    <p id="c-msg" class="muted"></p>
+    <button class="btn ghost" id="c-cancel">Cancel</button>
+  </div>
+</div>
+
+<!-- Stream -->
+<div id="stream" class="stream hidden">
+  <video id="video" autoplay playsinline muted></video>
+  <div class="hud" id="hud">
+    <b id="h-game"></b><span id="h-stats"></span>
+    <button id="h-pad" title="Touch controls">🎮</button>
+    <button id="h-full" title="Full screen">⛶</button>
+    <button id="h-leave" class="leave">Leave</button>
+  </div>
+  <div class="hint" id="hint">Click the game to control it. Press <kbd>Esc</kbd> to free your mouse.</div>
+  <div class="pad hidden" id="pad">
+    <div class="stick" data-stick="0"><i></i></div>
+    <div class="stick right" data-stick="1"><i></i></div>
+    <div class="face">
+      <button data-b="3">Y</button><button data-b="2">X</button><button data-b="1">B</button><button data-b="0">A</button>
+    </div>
+    <div class="shoulders">
+      <button data-b="6">LT</button><button data-b="4">LB</button><button data-b="8">⧉</button><button data-b="9">☰</button><button data-b="5">RB</button><button data-b="7">RT</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast hidden" id="toast"></div>
+<script src="play.js"></script>
+</body>
+</html>

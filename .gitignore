@@ -9,3 +9,8 @@ app/src-tauri/target/
 app/src-tauri/gen/
 app/src-tauri/icons/
 app/out/
+gamecloud/node_modules/
+gamecloud/src-tauri/target/
+gamecloud/src-tauri/gen/
+gamecloud/src-tauri/icons/
+gamecloud/out/

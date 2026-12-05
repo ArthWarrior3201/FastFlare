@@ -1,0 +1,660 @@
+//! Hosting: offers this PC's games to Blaze players and runs play sessions.
+pub mod capture;
+pub mod input;
+pub mod saves;
+pub mod steam;
+#[cfg(windows)]
+pub mod vpad;
+
+use bytes::Bytes;
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use std::collections::HashSet;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+use tauri::{AppHandle, Emitter};
+use webrtc::api::interceptor_registry::register_default_interceptors;
+use webrtc::api::media_engine::{MediaEngine, MIME_TYPE_H264};
+use webrtc::api::APIBuilder;
+use webrtc::data_channel::data_channel_message::DataChannelMessage;
+use webrtc::ice_transport::ice_server::RTCIceServer;
+use webrtc::interceptor::registry::Registry;
+use webrtc::media::Sample;
+use webrtc::peer_connection::configuration::RTCConfiguration;
+use webrtc::peer_connection::peer_connection_state::RTCPeerConnectionState;
+use webrtc::peer_connection::sdp::session_description::RTCSessionDescription;
+use webrtc::rtcp::payload_feedbacks::picture_loss_indication::PictureLossIndication;
+use webrtc::rtp_transceiver::rtp_codec::RTCRtpCodecCapability;
+use webrtc::track::track_local::track_local_static_sample::TrackLocalStaticSample;
+use webrtc::track::track_local::TrackLocal;
+
+pub const API: &str = "https://129-225-87-247.sslip.io";
+const FPS: f32 = 30.0;
+
+#[derive(Serialize, Deserialize, Clone)]
+#[serde(default)]
+pub struct HostSettings {
+    pub hosting: bool,
+    pub offered: Vec<String>,
+    pub host_id: String,
+    pub host_secret: String,
+    pub autostart: bool,
+    pub max_minutes: u64,
+}
+
+impl Default for HostSettings {
+    fn default() -> Self {
+        HostSettings { hosting: false, offered: Vec::new(), host_id: String::new(), host_secret: String::new(), autostart: false, max_minutes: 60 }
+    }
+}
+
+#[derive(Serialize, Clone, Default)]
+pub struct Status {
+    pub hosting: bool,
+    pub state: String, // off, waiting, launching, live, ending, error
+    pub game: String,
+    pub since: u64,
+    pub message: String,
+}
+
+struct Live {
+    id: String,
+    signals: tokio::sync::mpsc::UnboundedSender<Value>,
+    cancel: Arc<AtomicBool>,
+    appid: String,
+}
+
+pub struct Host {
+    pub dir: PathBuf,
+    pub settings: Mutex<HostSettings>,
+    pub games: Mutex<Vec<steam::Game>>,
+    pub status: Mutex<Status>,
+    saves: Mutex<Option<Arc<saves::Table>>>,
+    live: Mutex<Option<Live>>,
+    poller: AtomicBool,
+}
+
+fn now() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
+}
+
+fn http_post(path: &str, body: &Value) -> Result<Value, String> {
+    let r = ureq::post(&format!("{API}{path}")).timeout(Duration::from_secs(15)).send_json(body.clone());
+    match r {
+        Ok(res) => res.into_json::<Value>().map_err(|e| e.to_string()),
+        Err(ureq::Error::Status(code, res)) => Err(res.into_json::<Value>().ok().and_then(|v| v["error"].as_str().map(String::from)).unwrap_or(format!("HTTP {code}"))),
+        Err(e) => Err(e.to_string()),
+    }
+}
+
+impl Host {
+    pub fn new(dir: PathBuf) -> Arc<Host> {
+        let settings: HostSettings = std::fs::read(dir.join("host.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+        let h = Arc::new(Host {
+            saves: Mutex::new(saves::load(&dir).map(Arc::new)),
+            dir,
+            settings: Mutex::new(settings),
+            games: Mutex::new(Vec::new()),
+            status: Mutex::new(Status::default()),
+            live: Mutex::new(None),
+            poller: AtomicBool::new(false),
+        });
+        h.refresh_games();
+        h
+    }
+
+    pub fn save_settings(&self) {
+        let s = self.settings.lock().unwrap().clone();
+        let _ = std::fs::create_dir_all(&self.dir);
+        if let Ok(b) = serde_json::to_vec_pretty(&s) {
+            let _ = std::fs::write(self.dir.join("host.json"), b);
+        }
+    }
+
+    pub fn refresh_games(&self) {
+        *self.games.lock().unwrap() = steam::installed();
+    }
+
+    fn table(&self) -> Option<Arc<saves::Table>> {
+        if let Some(t) = self.saves.lock().unwrap().clone() {
+            return Some(t);
+        }
+        let t = Arc::new(saves::update(&self.dir).ok()?);
+        *self.saves.lock().unwrap() = Some(t.clone());
+        Some(t)
+    }
+
+    pub fn update_saves_table(&self) {
+        if let Ok(t) = saves::update(&self.dir) {
+            *self.saves.lock().unwrap() = Some(Arc::new(t));
+        }
+    }
+
+    pub fn game_rows(&self) -> Vec<Value> {
+        let offered: HashSet<String> = self.settings.lock().unwrap().offered.iter().cloned().collect();
+        let table = self.saves.lock().unwrap().clone();
+        self.games
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|g| {
+                let protected = table.as_ref().map(|t| !saves::patterns(t, g).is_empty()).unwrap_or(false);
+                json!({ "appid": g.appid, "name": g.name, "offered": offered.contains(&g.appid), "saves": protected, "lastBackup": saves::last_backup(&self.dir, &g.appid) })
+            })
+            .collect()
+    }
+
+    fn set_status(&self, app: &AppHandle, state: &str, game: &str, message: &str) {
+        let mut s = self.status.lock().unwrap();
+        if s.state != state || s.game != game {
+            s.since = now();
+        }
+        s.hosting = self.settings.lock().unwrap().hosting;
+        s.state = state.into();
+        s.game = game.into();
+        s.message = message.into();
+        let _ = app.emit("host-status", s.clone());
+    }
+
+    pub fn status(&self) -> Status {
+        let mut s = self.status.lock().unwrap().clone();
+        s.hosting = self.settings.lock().unwrap().hosting;
+        if s.state.is_empty() {
+            s.state = if s.hosting { "waiting".into() } else { "off".into() };
+        }
+        s
+    }
+
+    fn offered_games(&self) -> Vec<steam::Game> {
+        let offered: HashSet<String> = self.settings.lock().unwrap().offered.iter().cloned().collect();
+        self.games.lock().unwrap().iter().filter(|g| offered.contains(&g.appid)).cloned().collect()
+    }
+
+    /// Tells the server what this PC offers. Returns false if the server is unreachable.
+    fn hello(&self) -> bool {
+        let (hosting, id, secret) = {
+            let s = self.settings.lock().unwrap();
+            (s.hosting, s.host_id.clone(), s.host_secret.clone())
+        };
+        let busy = self.live.lock().unwrap().is_some();
+        let games: Vec<Value> = self.offered_games().iter().map(|g| json!({ "id": g.appid, "name": g.name })).collect();
+        let mut body = json!({ "games": games, "accepting": hosting && !busy });
+        if !id.is_empty() {
+            body["hostId"] = json!(id);
+            body["secret"] = json!(secret);
+        }
+        match http_post("/blaze/host/hello", &body) {
+            Ok(v) => {
+                if let (Some(id), Some(sec)) = (v["hostId"].as_str(), v["secret"].as_str()) {
+                    let mut s = self.settings.lock().unwrap();
+                    s.host_id = id.into();
+                    s.host_secret = sec.into();
+                    drop(s);
+                    self.save_settings();
+                }
+                true
+            }
+            Err(e) if e == "unknown_host" => {
+                // The server forgot us (for example after a restart): register again.
+                let mut s = self.settings.lock().unwrap();
+                s.host_id.clear();
+                s.host_secret.clear();
+                false
+            }
+            Err(_) => false,
+        }
+    }
+
+    pub fn tell_server(self: &Arc<Self>) {
+        let h = self.clone();
+        std::thread::spawn(move || {
+            h.hello();
+        });
+    }
+
+    /// Starts the background loop that waits for players (once).
+    pub fn start(self: &Arc<Self>, app: AppHandle) {
+        if self.poller.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        let h = self.clone();
+        std::thread::spawn(move || {
+            let mut last_hello = Instant::now() - Duration::from_secs(3600);
+            loop {
+                let hosting = h.settings.lock().unwrap().hosting;
+                if !hosting {
+                    if h.live.lock().unwrap().is_none() {
+                        if last_hello.elapsed() > Duration::from_secs(20) {
+                            h.hello(); // tell the server we are not accepting
+                            last_hello = Instant::now();
+                        }
+                        std::thread::sleep(Duration::from_secs(2));
+                        continue;
+                    }
+                }
+                if last_hello.elapsed() > Duration::from_secs(20) || h.settings.lock().unwrap().host_id.is_empty() {
+                    if !h.hello() {
+                        h.set_status(&app, "error", "", "Cannot reach the Blaze service. Retrying…");
+                        std::thread::sleep(Duration::from_secs(5));
+                        continue;
+                    }
+                    last_hello = Instant::now();
+                    if h.live.lock().unwrap().is_none() {
+                        h.set_status(&app, "waiting", "", "");
+                    }
+                }
+                let (id, secret) = {
+                    let s = h.settings.lock().unwrap();
+                    (s.host_id.clone(), s.host_secret.clone())
+                };
+                let url = format!("{API}/blaze/host/poll?hostId={id}&secret={secret}");
+                let res = ureq::get(&url).timeout(Duration::from_secs(40)).call();
+                let msgs = match res {
+                    Ok(r) => r.into_json::<Value>().ok().and_then(|v| v["messages"].as_array().cloned()).unwrap_or_default(),
+                    Err(ureq::Error::Status(403, _)) => {
+                        let mut s = h.settings.lock().unwrap();
+                        s.host_id.clear();
+                        s.host_secret.clear();
+                        continue;
+                    }
+                    Err(_) => {
+                        std::thread::sleep(Duration::from_secs(3));
+                        continue;
+                    }
+                };
+                for m in msgs {
+                    h.dispatch(&app, m);
+                }
+            }
+        });
+
+        // Save copies whenever the host closes one of their offered games.
+        let h = self.clone();
+        std::thread::spawn(move || {
+            let mut sys = sysinfo::System::new();
+            let mut running: HashSet<String> = HashSet::new();
+            let mut table_checked = Instant::now() - Duration::from_secs(86400);
+            loop {
+                std::thread::sleep(Duration::from_secs(15));
+                if table_checked.elapsed() > Duration::from_secs(86400) {
+                    h.update_saves_table();
+                    table_checked = Instant::now();
+                }
+                let games = h.offered_games();
+                if games.is_empty() {
+                    continue;
+                }
+                sys.refresh_processes(sysinfo::ProcessesToUpdate::All, true);
+                let in_session = h.live.lock().unwrap().as_ref().map(|l| l.appid.clone());
+                for g in games {
+                    let now_running = !steam::game_pids(&sys, &g).is_empty();
+                    let was = running.contains(&g.appid);
+                    if was && !now_running && in_session.as_deref() != Some(g.appid.as_str()) {
+                        if let Some(t) = h.table() {
+                            let _ = saves::snapshot(&h.dir, &t, &g, "auto");
+                        }
+                    }
+                    if now_running {
+                        running.insert(g.appid.clone());
+                    } else {
+                        running.remove(&g.appid);
+                    }
+                }
+            }
+        });
+    }
+
+    fn dispatch(self: &Arc<Self>, app: &AppHandle, m: Value) {
+        let session = m["session"].as_str().unwrap_or_default().to_string();
+        match m["type"].as_str() {
+            Some("session") => {
+                let appid = m["appid"].as_str().unwrap_or_default().to_string();
+                let busy = self.live.lock().unwrap().is_some();
+                let ours = self.offered_games().into_iter().find(|g| g.appid == appid);
+                let creds = self.creds();
+                if busy || ours.is_none() || !self.settings.lock().unwrap().hosting {
+                    let _ = http_post(&format!("/blaze/session/{session}/state"), &json!({ "hostId": creds.0, "secret": creds.1, "state": "failed", "reason": "host_unavailable" }));
+                    return;
+                }
+                let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+                let cancel = Arc::new(AtomicBool::new(false));
+                *self.live.lock().unwrap() = Some(Live { id: session.clone(), signals: tx, cancel: cancel.clone(), appid: appid.clone() });
+                let h = self.clone();
+                let app2 = app.clone();
+                let game = ours.unwrap();
+                tauri::async_runtime::spawn(async move {
+                    let name = game.name.clone();
+                    let result = h.clone().run(app2.clone(), session.clone(), game, rx, cancel).await;
+                    let reason = result.err().unwrap_or_else(|| "finished".into());
+                    *h.live.lock().unwrap() = None;
+                    let creds = h.creds();
+                    let _ = tauri::async_runtime::spawn_blocking(move || http_post(&format!("/blaze/session/{session}/end"), &json!({ "hostId": creds.0, "secret": creds.1, "reason": reason }))).await;
+                    h.set_status(&app2, if h.settings.lock().unwrap().hosting { "waiting" } else { "off" }, "", &format!("Session for {name} ended."));
+                    h.tell_server();
+                });
+            }
+            Some("signal") => {
+                if let Some(l) = self.live.lock().unwrap().as_ref() {
+                    if l.id == session {
+                        let _ = l.signals.send(m["data"].clone());
+                    }
+                }
+            }
+            Some("end") => {
+                if let Some(l) = self.live.lock().unwrap().as_ref() {
+                    if l.id == session {
+                        l.cancel.store(true, Ordering::SeqCst);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn creds(&self) -> (String, String) {
+        let s = self.settings.lock().unwrap();
+        (s.host_id.clone(), s.host_secret.clone())
+    }
+
+    pub fn end_session(&self) {
+        if let Some(l) = self.live.lock().unwrap().as_ref() {
+            l.cancel.store(true, Ordering::SeqCst);
+        }
+    }
+
+    async fn post(&self, path: String, body: Value) -> Result<Value, String> {
+        tauri::async_runtime::spawn_blocking(move || http_post(&path, &body)).await.map_err(|e| e.to_string())?
+    }
+
+    /// One play session, from launch to clean-up. Returns why it ended.
+    async fn run(self: Arc<Self>, app: AppHandle, session: String, game: steam::Game, mut signals: tokio::sync::mpsc::UnboundedReceiver<Value>, cancel: Arc<AtomicBool>) -> Result<(), String> {
+        let (id, secret) = self.creds();
+        let state = |s: &str| json!({ "hostId": id, "secret": secret, "state": s });
+        self.set_status(&app, "launching", &game.name, "A player is starting this game.");
+        let _ = self.post(format!("/blaze/session/{session}/state"), state("launching")).await;
+        let _ = tauri_plugin_notification::NotificationExt::notification(&app).builder().title("Blaze").body(format!("A player is starting {} on this PC. Press Ctrl+Alt+B to end the session.", game.name)).show();
+
+        // 1. Copy the host's saves before anything can change them.
+        let table = { let h = self.clone(); tauri::async_runtime::spawn_blocking(move || h.table()).await.ok().flatten() };
+        if let Some(t) = table.clone() {
+            let (dir, g) = (self.dir.clone(), game.clone());
+            let _ = tauri::async_runtime::spawn_blocking(move || saves::snapshot(&dir, &t, &g, "before-session")).await;
+        }
+
+        let result = self.clone().stream(&app, &session, &game, &mut signals, cancel.clone()).await;
+
+        // 2. Close the game and put the host's saves back.
+        self.set_status(&app, "ending", &game.name, "Closing the game and restoring your saves…");
+        {
+            let g = game.clone();
+            let _ = tauri::async_runtime::spawn_blocking(move || close_game(&g)).await;
+        }
+        tokio::time::sleep(Duration::from_secs(2)).await;
+        if table.is_some() {
+            let (dir, appid) = (self.dir.clone(), game.appid.clone());
+            let _ = tauri::async_runtime::spawn_blocking(move || saves::restore_latest(&dir, &appid)).await;
+        }
+        result
+    }
+
+    async fn stream(self: Arc<Self>, app: &AppHandle, session: &str, game: &steam::Game, signals: &mut tokio::sync::mpsc::UnboundedReceiver<Value>, cancel: Arc<AtomicBool>) -> Result<(), String> {
+        let (id, secret) = self.creds();
+        // Launch through Steam and wait for the game's window.
+        let _ = open::that_detached(format!("steam://rungameid/{}", game.appid));
+        let mut sys = sysinfo::System::new();
+        let started = Instant::now();
+        let window = loop {
+            if cancel.load(Ordering::SeqCst) {
+                return Err("cancelled".into());
+            }
+            if started.elapsed() > Duration::from_secs(180) {
+                return Err("game_did_not_start".into());
+            }
+            sys.refresh_processes(sysinfo::ProcessesToUpdate::All, true);
+            let pids = steam::game_pids(&sys, game);
+            if !pids.is_empty() {
+                if let Some(w) = capture::find_window(&pids) {
+                    break w;
+                }
+            }
+            tokio::time::sleep(Duration::from_secs(1)).await;
+        };
+        tokio::time::sleep(Duration::from_secs(2)).await;
+
+        // WebRTC: one H.264 video track and one data channel for input.
+        let mut m = MediaEngine::default();
+        m.register_default_codecs().map_err(|e| e.to_string())?;
+        let mut registry = Registry::new();
+        registry = register_default_interceptors(registry, &mut m).map_err(|e| e.to_string())?;
+        let api = APIBuilder::new().with_media_engine(m).with_interceptor_registry(registry).build();
+        let config = RTCConfiguration {
+            ice_servers: vec![RTCIceServer { urls: vec!["stun:stun.l.google.com:19302".into(), "stun:stun.cloudflare.com:3478".into()], ..Default::default() }],
+            ..Default::default()
+        };
+        let pc = Arc::new(api.new_peer_connection(config).await.map_err(|e| e.to_string())?);
+        let track = Arc::new(TrackLocalStaticSample::new(
+            RTCRtpCodecCapability {
+                mime_type: MIME_TYPE_H264.to_owned(),
+                clock_rate: 90000,
+                channels: 0,
+                sdp_fmtp_line: "level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=42e01f".to_owned(),
+                rtcp_feedback: vec![],
+            },
+            "video".to_owned(),
+            "blaze".to_owned(),
+        ));
+        let sender = pc.add_track(Arc::clone(&track) as Arc<dyn TrackLocal + Send + Sync>).await.map_err(|e| e.to_string())?;
+        let want_key = Arc::new(AtomicBool::new(true));
+        {
+            let want_key = want_key.clone();
+            tokio::spawn(async move {
+                while let Ok((pkts, _)) = sender.read_rtcp().await {
+                    if pkts.iter().any(|p| p.as_any().downcast_ref::<PictureLossIndication>().is_some()) {
+                        want_key.store(true, Ordering::SeqCst);
+                    }
+                }
+            });
+        }
+        let dc = pc.create_data_channel("input", None).await.map_err(|e| e.to_string())?;
+        let alive = Arc::new(AtomicBool::new(true));
+        {
+            let alive = alive.clone();
+            pc.on_peer_connection_state_change(Box::new(move |s: RTCPeerConnectionState| {
+                if matches!(s, RTCPeerConnectionState::Failed | RTCPeerConnectionState::Closed) {
+                    alive.store(false, Ordering::SeqCst);
+                }
+                Box::pin(async {})
+            }));
+        }
+
+        // Window position and focus, shared by the capture and input threads.
+        let geo = Arc::new(Mutex::new((capture::rect(&window).unwrap_or_default(), false)));
+        let (in_tx, in_rx) = std::sync::mpsc::channel::<input::Msg>();
+        {
+            let dc2 = dc.clone();
+            dc.on_message(Box::new(move |msg: DataChannelMessage| {
+                let parsed: Option<input::Msg> = serde_json::from_slice(&msg.data).ok();
+                let dc3 = dc2.clone();
+                let tx = in_tx.clone();
+                Box::pin(async move {
+                    match parsed {
+                        Some(input::Msg::Ping { ts }) => {
+                            let _ = dc3.send_text(json!({ "t": "p", "ts": ts }).to_string()).await;
+                        }
+                        Some(m) => {
+                            let _ = tx.send(m);
+                        }
+                        None => {}
+                    }
+                })
+            }));
+        }
+        let input_thread = {
+            let geo = geo.clone();
+            std::thread::spawn(move || {
+                let Ok(mut inj) = input::Injector::new() else { return };
+                while let Ok(m) = in_rx.recv() {
+                    let (r, focused) = *geo.lock().unwrap();
+                    inj.apply(&m, focused, r);
+                }
+                inj.release_all();
+            })
+        };
+
+        let offer = pc.create_offer(None).await.map_err(|e| e.to_string())?;
+        let mut gathered = pc.gathering_complete_promise().await;
+        pc.set_local_description(offer).await.map_err(|e| e.to_string())?;
+        let _ = tokio::time::timeout(Duration::from_secs(8), gathered.recv()).await;
+        let local = pc.local_description().await.ok_or("no local description")?;
+        self.post("/blaze/signal".into(), json!({ "session": session, "role": "host", "hostId": id, "secret": secret, "data": { "type": "offer", "sdp": local.sdp } })).await?;
+
+        let answer = loop {
+            if cancel.load(Ordering::SeqCst) {
+                return Err("cancelled".into());
+            }
+            match tokio::time::timeout(Duration::from_millis(500), signals.recv()).await {
+                Ok(Some(v)) if v["type"] == "answer" => break v["sdp"].as_str().unwrap_or_default().to_string(),
+                Ok(None) => return Err("cancelled".into()),
+                _ => {}
+            }
+            if started.elapsed() > Duration::from_secs(240) {
+                return Err("player_did_not_answer".into());
+            }
+        };
+        pc.set_remote_description(RTCSessionDescription::answer(answer).map_err(|e| e.to_string())?).await.map_err(|e| e.to_string())?;
+        let _ = self.post(format!("/blaze/session/{session}/state"), json!({ "hostId": id, "secret": secret, "state": "live" })).await;
+        self.set_status(app, "live", &game.name, "A player is playing.");
+
+        // Capture and encode on a plain thread; hand frames to WebRTC.
+        let (frame_tx, mut frame_rx) = tokio::sync::mpsc::channel::<Vec<u8>>(2);
+        let stop = Arc::new(AtomicBool::new(false));
+        let capture_thread = {
+            let (stop, geo, want_key, game) = (stop.clone(), geo.clone(), want_key.clone(), game.clone());
+            std::thread::spawn(move || {
+                let mut window = window;
+                let mut enc: Option<capture::H264> = None;
+                let mut sys = sysinfo::System::new();
+                let mut misses = 0;
+                let frame = Duration::from_secs_f32(1.0 / FPS);
+                while !stop.load(Ordering::SeqCst) {
+                    let t0 = Instant::now();
+                    match window.capture_image() {
+                        Ok(img) => {
+                            misses = 0;
+                            let (sw, sh) = (img.width(), img.height());
+                            if let Some(r) = capture::rect(&window) {
+                                *geo.lock().unwrap() = (r, capture::is_focused(&window));
+                            }
+                            let (ow, oh) = capture::out_size(sw, sh);
+                            if enc.as_ref().map(|e| (e.w, e.h)) != Some((ow, oh)) {
+                                enc = capture::H264::new(ow, oh, FPS).ok();
+                                want_key.store(true, Ordering::SeqCst);
+                            }
+                            if let Some(e) = enc.as_mut() {
+                                if want_key.swap(false, Ordering::SeqCst) {
+                                    e.keyframe();
+                                }
+                                let yuv = capture::rgba_to_i420(img.as_raw(), sw, sh, ow, oh);
+                                if let Ok(data) = e.encode(yuv) {
+                                    if !data.is_empty() && frame_tx.try_send(data).is_err() {
+                                        want_key.store(true, Ordering::SeqCst); // a frame was dropped
+                                    }
+                                }
+                            }
+                        }
+                        Err(_) => {
+                            misses += 1;
+                            if misses % 30 == 0 {
+                                // The game may have replaced its window (launcher, then game).
+                                sys.refresh_processes(sysinfo::ProcessesToUpdate::All, true);
+                                let pids = steam::game_pids(&sys, &game);
+                                if pids.is_empty() && misses > 150 {
+                                    break;
+                                }
+                                if let Some(w) = capture::find_window(&pids) {
+                                    window = w;
+                                }
+                            }
+                        }
+                    }
+                    if let Some(rest) = frame.checked_sub(t0.elapsed()) {
+                        std::thread::sleep(rest);
+                    }
+                }
+            })
+        };
+        let writer = {
+            let track = track.clone();
+            tokio::spawn(async move {
+                while let Some(data) = frame_rx.recv().await {
+                    let _ = track.write_sample(&Sample { data: Bytes::from(data), duration: Duration::from_secs_f32(1.0 / FPS), ..Default::default() }).await;
+                }
+            })
+        };
+
+        // Watch for the end: host or player ends it, the connection drops, the game closes,
+        // or the time limit is reached.
+        let limit = Duration::from_secs(self.settings.lock().unwrap().max_minutes.max(5) * 60);
+        let live_since = Instant::now();
+        let mut game_gone = 0;
+        let reason = loop {
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            if cancel.load(Ordering::SeqCst) {
+                break "ended";
+            }
+            if !alive.load(Ordering::SeqCst) {
+                break "connection_lost";
+            }
+            if live_since.elapsed() > limit {
+                break "time_limit";
+            }
+            if capture_thread.is_finished() {
+                break "game_closed";
+            }
+            sys.refresh_processes(sysinfo::ProcessesToUpdate::All, true);
+            if steam::game_pids(&sys, game).is_empty() {
+                game_gone += 1;
+                if game_gone > 8 {
+                    break "game_closed";
+                }
+            } else {
+                game_gone = 0;
+            }
+        };
+        let _ = dc.send_text(json!({ "t": "bye", "reason": reason }).to_string()).await;
+        stop.store(true, Ordering::SeqCst);
+        let _ = capture_thread.join();
+        writer.abort();
+        let _ = pc.close().await;
+        drop(dc);
+        drop(pc);
+        let _ = input_thread.join();
+        Err(reason.to_string())
+    }
+}
+
+/// Asks the game to close, then makes sure it does.
+fn close_game(game: &steam::Game) {
+    let mut sys = sysinfo::System::new();
+    sys.refresh_processes(sysinfo::ProcessesToUpdate::All, true);
+    let pids = steam::game_pids(&sys, game);
+    #[cfg(windows)]
+    for pid in &pids {
+        let _ = std::process::Command::new("taskkill").args(["/PID", &pid.to_string()]).status();
+    }
+    #[cfg(unix)]
+    for pid in &pids {
+        if let Some(p) = sys.process(sysinfo::Pid::from_u32(*pid)) {
+            let _ = p.kill_with(sysinfo::Signal::Term);
+        }
+    }
+    std::thread::sleep(Duration::from_secs(5));
+    sys.refresh_processes(sysinfo::ProcessesToUpdate::All, true);
+    for pid in steam::game_pids(&sys, game) {
+        if let Some(p) = sys.process(sysinfo::Pid::from_u32(pid)) {
+            p.kill();
+        }
+    }
+}
