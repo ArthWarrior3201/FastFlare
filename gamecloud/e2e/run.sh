@@ -46,6 +46,6 @@ npm init -y >/dev/null && npm install --no-audit --no-fund playwright-core@1 >/d
 cp "$ROOT/gamecloud/e2e/player.mjs" .
 status=0
 node player.mjs || status=$?
-echo "--- host log"; tail -40 /tmp/host.log || true
+echo "--- host log"; grep -v "a=" /tmp/host.log | tail -60 || true
 echo "--- server log"; tail -20 /tmp/server.log || true
 exit $status

@@ -580,6 +580,8 @@ impl Host {
                 let mut sys = sysinfo::System::new();
                 let mut misses = 0;
                 let frame = Duration::from_secs_f32(1.0 / FPS);
+                let debug = std::env::var("BLAZE_DEBUG").is_ok();
+                let (mut grabbed, mut encoded, mut bytes, mut sent, mut last_log) = (0u64, 0u64, 0usize, 0u64, Instant::now());
                 while !stop.load(Ordering::SeqCst) {
                     let t0 = Instant::now();
                     match window.grab() {
@@ -590,8 +592,17 @@ impl Host {
                                 *geo.lock().unwrap() = (r, window.focused());
                             }
                             let (ow, oh) = capture::out_size(sw, sh);
+                            grabbed += 1;
                             if enc.as_ref().map(|e| (e.w, e.h)) != Some((ow, oh)) {
-                                enc = capture::H264::new(ow, oh, FPS).ok();
+                                enc = match capture::H264::new(ow, oh, FPS) {
+                                    Ok(e) => Some(e),
+                                    Err(err) => {
+                                        if debug {
+                                            eprintln!("[blaze] encoder error: {err}");
+                                        }
+                                        None
+                                    }
+                                };
                                 want_key.store(true, Ordering::SeqCst);
                             }
                             if let Some(e) = enc.as_mut() {
@@ -599,9 +610,22 @@ impl Host {
                                     e.keyframe();
                                 }
                                 let yuv = capture::to_i420(&img, ow, oh);
-                                if let Ok(data) = e.encode(yuv) {
-                                    if !data.is_empty() && frame_tx.try_send(data).is_err() {
-                                        want_key.store(true, Ordering::SeqCst); // a frame was dropped
+                                match e.encode(yuv) {
+                                    Ok(data) => {
+                                        encoded += 1;
+                                        bytes += data.len();
+                                        if !data.is_empty() {
+                                            if frame_tx.try_send(data).is_err() {
+                                                want_key.store(true, Ordering::SeqCst); // a frame was dropped
+                                            } else {
+                                                sent += 1;
+                                            }
+                                        }
+                                    }
+                                    Err(err) => {
+                                        if debug {
+                                            eprintln!("[blaze] encode error: {err}");
+                                        }
                                     }
                                 }
                             }
@@ -621,6 +645,10 @@ impl Host {
                             }
                         }
                     }
+                    if debug && last_log.elapsed() > Duration::from_secs(2) {
+                        eprintln!("[blaze] capture: grabbed {grabbed}, encoded {encoded} ({bytes} bytes), sent {sent}, misses {misses}");
+                        last_log = Instant::now();
+                    }
                     if let Some(rest) = frame.checked_sub(t0.elapsed()) {
                         std::thread::sleep(rest);
                     }
@@ -630,8 +658,14 @@ impl Host {
         let writer = {
             let track = track.clone();
             tokio::spawn(async move {
+                let debug = std::env::var("BLAZE_DEBUG").is_ok();
                 while let Some(data) = frame_rx.recv().await {
-                    let _ = track.write_sample(&Sample { data: Bytes::from(data), duration: Duration::from_secs_f32(1.0 / FPS), ..Default::default() }).await;
+                    let sample = Sample { data: Bytes::from(data), duration: Duration::from_secs_f32(1.0 / FPS), ..Default::default() };
+                    if let Err(e) = track.write_sample(&sample).await {
+                        if debug {
+                            eprintln!("[blaze] write_sample error: {e}");
+                        }
+                    }
                 }
             })
         };

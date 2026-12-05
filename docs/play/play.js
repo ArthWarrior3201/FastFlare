@@ -85,6 +85,8 @@
 
   function play(g) {
     if (session) return;
+    $('c-art').style.visibility = 'visible';
+    $('c-art').onerror = function () { this.style.visibility = 'hidden'; };
     $('c-art').src = art(g.appid);
     $('c-title').textContent = g.name;
     $('c-msg').textContent = '';
