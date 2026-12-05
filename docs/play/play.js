@@ -2,6 +2,7 @@
   'use strict';
   var API = (new URLSearchParams(location.search).get('api') || 'https://129-225-87-247.sslip.io').replace(/\/$/, '');
   var ICE = [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] }];
+  var RELAY_ONLY = /[?&]relay=1/.test(location.search); // testing: connect only through the relay
   var T = window.__TAURI__;
   var $ = function (id) { return document.getElementById(id); };
   var art = function (id) { return 'https://cdn.cloudflare.steamstatic.com/steam/apps/' + id + '/header.jpg'; };
@@ -95,7 +96,7 @@
     $('connect').classList.remove('hidden');
     $('c-cancel').textContent = 'Cancel';
     api('/blaze/play', { appid: g.appid }).then(function (s) {
-      session = { id: s.session, key: s.key, name: s.name || g.name, appid: g.appid };
+      session = { id: s.session, key: s.key, name: s.name || g.name, appid: g.appid, ice: s.iceServers && s.iceServers.length ? s.iceServers : ICE };
       step('find', 'done'); step('launch', 'on');
       $('c-msg').textContent = 'A host was found. Starting ' + session.name + ' on their PC…';
       startPeer();
@@ -127,7 +128,7 @@
 
   var DEBUG = /[?&]debug=1/.test(location.search);
   function startPeer() {
-    pc = new RTCPeerConnection({ iceServers: ICE });
+    pc = new RTCPeerConnection({ iceServers: session.ice, iceTransportPolicy: RELAY_ONLY ? 'relay' : 'all' });
     if (DEBUG) {
       window.__blazePc = pc;
       pc.addEventListener('track', function (e) { console.log('[blaze] track ' + e.track.kind + ' streams ' + e.streams.length); });
@@ -135,10 +136,18 @@
       pc.onicecandidate = function (e) { console.log('[blaze] local candidate ' + (e.candidate ? e.candidate.candidate : 'done')); };
     }
     pc.ontrack = function (e) {
+      if (e.track.kind === 'audio') {
+        var a = $('sound');
+        a.srcObject = new MediaStream([e.track]);
+        a.muted = soundOff;
+        a.play().catch(function () { toast('Tap the game to turn on sound.'); });
+        return;
+      }
       var v = $('video');
       v.srcObject = e.streams[0] || new MediaStream([e.track]);
       v.play().catch(function () {});
     };
+    pc.addTransceiver('audio', { direction: 'recvonly' });
     pc.addTransceiver('video', { direction: 'recvonly' });
     dc = pc.createDataChannel('input', { ordered: true });
     dc.onmessage = function (ev) {
@@ -184,6 +193,7 @@
     try { if (pc) pc.close(); } catch (e) {}
     pc = dc = null;
     $('video').srcObject = null;
+    $('sound').srcObject = null;
     $('connect').classList.add('hidden');
     hideStream();
     toast(msg, 7000);
@@ -208,13 +218,20 @@
       send({ t: 'p', ts: performance.now() });
       if (!pc) return;
       pc.getStats().then(function (rep) {
+        var fps = null, pair = null, relayed = false;
         rep.forEach(function (r) {
           if (r.type === 'inbound-rtp' && r.kind === 'video') {
-            var now = performance.now(), fps = (r.framesDecoded - lastFrames) / ((now - lastT) / 1000);
+            var now = performance.now();
+            fps = (r.framesDecoded - lastFrames) / ((now - lastT) / 1000);
             lastFrames = r.framesDecoded; lastT = now;
-            $('h-stats').textContent = Math.max(0, Math.round(fps)) + ' fps' + (rtt ? ' · ' + rtt + ' ms' : '');
           }
+          if (r.type === 'transport' && r.selectedCandidatePairId) pair = rep.get(r.selectedCandidatePairId);
         });
+        if (pair) {
+          var l = rep.get(pair.localCandidateId), rm = rep.get(pair.remoteCandidateId);
+          relayed = (l && l.candidateType === 'relay') || (rm && rm.candidateType === 'relay');
+        }
+        if (fps !== null) $('h-stats').textContent = Math.max(0, Math.round(fps)) + ' fps' + (rtt ? ' · ' + rtt + ' ms' : '') + (relayed ? ' · relay' : '');
       });
     }, 1000);
     wake();
@@ -317,6 +334,18 @@
     ['pointerup', 'pointercancel'].forEach(function (t) { st.addEventListener(t, function (e) { if (e.pointerId !== id) return; id = null; vpad.a[idx] = vpad.a[idx + 1] = 0; knob.style.transform = ''; }); });
   });
   $('h-pad').onclick = function () { $('pad').classList.toggle('hidden'); };
+  var soundOff = false;
+  try { soundOff = localStorage.getItem('blaze.sound') === 'off'; } catch (e) {}
+  function showSound() { $('h-sound').textContent = soundOff ? '🔇' : '🔊'; $('h-sound').title = soundOff ? 'Sound off' : 'Sound on'; }
+  showSound();
+  $('h-sound').onclick = function () {
+    soundOff = !soundOff;
+    try { localStorage.setItem('blaze.sound', soundOff ? 'off' : 'on'); } catch (e) {}
+    var a = $('sound'); a.muted = soundOff; if (!soundOff) a.play().catch(function () {});
+    showSound();
+  };
+  // Browsers may block sound until the player interacts; any click on the game unblocks it.
+  $('stream').addEventListener('pointerdown', function () { var a = $('sound'); if (a.srcObject && a.paused && !soundOff) a.play().catch(function () {}); });
   $('h-full').onclick = function () {
     if (T && T.window) { var w = T.window.getCurrentWindow(); w.isFullscreen().then(function (f) { w.setFullscreen(!f); }); return; }
     var el = $('stream');

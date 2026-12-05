@@ -69,6 +69,11 @@ export function loadConfig(overrides = {}) {
     dataDir: env.FF_DATA_DIR || path.join(root, 'data'),
     openSignup: env.FF_OPEN_SIGNUP !== '0',
     signupsPerIpPerDay: int(env.FF_SIGNUPS_PER_DAY, 5),
+    // Blaze relay (TURN). FF_TURN_URLS: comma-separated, e.g. turn:203.0.113.5:3478?transport=udp,turn:203.0.113.5:3478?transport=tcp
+    blaze: {
+      secret: env.FF_TURN_SECRET || '',
+      urls: (env.FF_TURN_URLS || '').split(',').map((u) => u.trim()).filter(Boolean),
+    },
     cdn: {
       token: env.FF_CDN_TOKEN || '',
       publicUpload: env.FF_CDN_PUBLIC_UPLOAD !== '0',

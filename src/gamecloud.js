@@ -61,7 +61,22 @@ function waitFor(box, res, ms) {
   });
 }
 
-export function createGameCloud({ log = () => {}, fetchImpl = fetch, now = Date.now, pollMs = POLL_MS } = {}) {
+const STUN = ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478'];
+
+// Connection servers for one session. With a relay (TURN) configured, both sides also get a
+// short-lived login for it, so players and hosts behind strict networks can still connect.
+// The login uses the standard TURN REST scheme: user "<expiry>:blaze", password HMAC-SHA1(secret, user).
+export function iceServersFor({ secret, urls }, nowMs, ttlSec = 4 * 3600) {
+  const list = [{ urls: STUN }];
+  if (secret && urls && urls.length) {
+    const username = `${Math.floor(nowMs / 1000) + ttlSec}:blaze`;
+    const credential = crypto.createHmac('sha1', secret).update(username).digest('base64');
+    list.push({ urls, username, credential });
+  }
+  return list;
+}
+
+export function createGameCloud({ log = () => {}, fetchImpl = fetch, now = Date.now, pollMs = POLL_MS, turn = {} } = {}) {
   const hosts = new Map();
   const sessions = new Map();
   const searchCache = new Map();
@@ -204,10 +219,11 @@ export function createGameCloud({ log = () => {}, fetchImpl = fetch, now = Date.
       sessions.set(s.id, s);
       h.busy = s.id;
       h.served++;
-      deliver(h.inbox, { type: 'session', session: s.id, appid, name: s.name });
+      const iceServers = iceServersFor(turn, now());
+      deliver(h.inbox, { type: 'session', session: s.id, appid, name: s.name, iceServers });
       deliver(s.toPlayer, { type: 'status', state: 'waiting' });
       log(`blaze: session ${s.id} for ${appid} on host ${h.id}`);
-      return send(res, 200, { session: s.id, key: s.key, name: s.name, appid }, CORS);
+      return send(res, 200, { session: s.id, key: s.key, name: s.name, appid, iceServers }, CORS);
     }
 
     if (seg[1] === 'session' && seg[2]) {

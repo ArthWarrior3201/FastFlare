@@ -1,4 +1,5 @@
 //! Hosting: offers this PC's games to Blaze players and runs play sessions.
+pub mod audio;
 pub mod capture;
 pub mod input;
 pub mod saves;
@@ -16,7 +17,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter};
 use webrtc::api::interceptor_registry::register_default_interceptors;
-use webrtc::api::media_engine::{MediaEngine, MIME_TYPE_H264};
+use webrtc::api::media_engine::{MediaEngine, MIME_TYPE_H264, MIME_TYPE_OPUS};
 use webrtc::api::APIBuilder;
 use webrtc::data_channel::data_channel_message::DataChannelMessage;
 use webrtc::ice_transport::ice_server::RTCIceServer;
@@ -332,9 +333,10 @@ impl Host {
                 let h = self.clone();
                 let app2 = app.clone();
                 let game = ours.unwrap();
+                let ice = m["iceServers"].clone();
                 tauri::async_runtime::spawn(async move {
                     let name = game.name.clone();
-                    let result = h.clone().run(app2.clone(), session.clone(), game, rx, cancel).await;
+                    let result = h.clone().run(app2.clone(), session.clone(), game, rx, cancel, ice).await;
                     let reason = result.err().unwrap_or_else(|| "finished".into());
                     *h.live.lock().unwrap() = None;
                     let creds = h.creds();
@@ -377,7 +379,7 @@ impl Host {
     }
 
     /// One play session, from launch to clean-up. Returns why it ended.
-    async fn run(self: Arc<Self>, app: AppHandle, session: String, game: steam::Game, mut signals: tokio::sync::mpsc::UnboundedReceiver<Value>, cancel: Arc<AtomicBool>) -> Result<(), String> {
+    async fn run(self: Arc<Self>, app: AppHandle, session: String, game: steam::Game, mut signals: tokio::sync::mpsc::UnboundedReceiver<Value>, cancel: Arc<AtomicBool>, ice: Value) -> Result<(), String> {
         let (id, secret) = self.creds();
         let state = |s: &str| json!({ "hostId": id, "secret": secret, "state": s });
         self.set_status(&app, "launching", &game.name, "A player is starting this game.");
@@ -391,7 +393,7 @@ impl Host {
             let _ = tauri::async_runtime::spawn_blocking(move || saves::snapshot(&dir, &t, &g, "before-session")).await;
         }
 
-        let result = self.clone().stream(&app, &session, &game, &mut signals, cancel.clone()).await;
+        let result = self.clone().stream(&app, &session, &game, &mut signals, cancel.clone(), &ice).await;
 
         // 2. Close the game and put the host's saves back.
         self.set_status(&app, "ending", &game.name, "Closing the game and restoring your saves…");
@@ -407,7 +409,7 @@ impl Host {
         result
     }
 
-    async fn stream(self: Arc<Self>, app: &AppHandle, session: &str, game: &steam::Game, signals: &mut tokio::sync::mpsc::UnboundedReceiver<Value>, cancel: Arc<AtomicBool>) -> Result<(), String> {
+    async fn stream(self: Arc<Self>, app: &AppHandle, session: &str, game: &steam::Game, signals: &mut tokio::sync::mpsc::UnboundedReceiver<Value>, cancel: Arc<AtomicBool>, ice: &Value) -> Result<(), String> {
         let (id, secret) = self.creds();
         // Launch through Steam and wait for the game's window.
         match std::env::var("BLAZE_TEST_LAUNCH") {
@@ -450,10 +452,11 @@ impl Host {
         // This PC answers and starts the encrypted handshake (DTLS client), the most compatible way.
         let _ = se.set_answering_dtls_role(webrtc::dtls_transport::dtls_role::DTLSRole::Client);
         let api = APIBuilder::new().with_media_engine(m).with_interceptor_registry(registry).with_setting_engine(se).build();
-        let config = RTCConfiguration {
-            ice_servers: vec![RTCIceServer { urls: vec!["stun:stun.l.google.com:19302".into(), "stun:stun.cloudflare.com:3478".into()], ..Default::default() }],
-            ..Default::default()
-        };
+        let mut config = RTCConfiguration { ice_servers: ice_servers(ice), ..Default::default() };
+        if std::env::var("BLAZE_FORCE_RELAY").is_ok() {
+            // Testing: only use the relay.
+            config.ice_transport_policy = webrtc::peer_connection::policy::ice_transport_policy::RTCIceTransportPolicy::Relay;
+        }
         let pc = Arc::new(api.new_peer_connection(config).await.map_err(|e| e.to_string())?);
         let track = Arc::new(TrackLocalStaticSample::new(
             RTCRtpCodecCapability {
@@ -465,6 +468,17 @@ impl Host {
             },
             "video".to_owned(),
             "blaze".to_owned(),
+        ));
+        let audio_track = Arc::new(TrackLocalStaticSample::new(
+            RTCRtpCodecCapability {
+                mime_type: MIME_TYPE_OPUS.to_owned(),
+                clock_rate: audio::RATE,
+                channels: 2,
+                sdp_fmtp_line: "minptime=10;useinbandfec=1;stereo=1;sprop-stereo=1".to_owned(),
+                rtcp_feedback: vec![],
+            },
+            "audio".to_owned(),
+            "blaze-audio".to_owned(),
         ));
         let alive = Arc::new(AtomicBool::new(true));
         let debug = std::env::var("BLAZE_DEBUG").is_ok();
@@ -512,6 +526,14 @@ impl Host {
             })
         };
 
+        // Sound: bind to the player's audio slot the same way (older players have none; then it is unused).
+        {
+            let audio_sender = pc.add_track(Arc::clone(&audio_track) as Arc<dyn TrackLocal + Send + Sync>).await.map_err(|e| e.to_string())?;
+            tokio::spawn(async move {
+                let mut buf = vec![0u8; 1500];
+                while audio_sender.read(&mut buf).await.is_ok() {}
+            });
+        }
         // Add the video track before the offer arrives, so it binds to the player's video slot.
         let sender = pc.add_track(Arc::clone(&track) as Arc<dyn TrackLocal + Send + Sync>).await.map_err(|e| e.to_string())?;
         let want_key = Arc::new(AtomicBool::new(true));
@@ -685,6 +707,22 @@ impl Host {
             })
         };
 
+        // Game sound.
+        let (audio_tx, mut audio_rx) = tokio::sync::mpsc::channel::<Vec<u8>>(25);
+        let audio_on = audio::start(audio_tx, stop.clone());
+        if debug {
+            eprintln!("[blaze] game sound: {}", if audio_on { "on" } else { "unavailable" });
+        }
+        let audio_writer = {
+            let audio_track = audio_track.clone();
+            tokio::spawn(async move {
+                while let Some(data) = audio_rx.recv().await {
+                    let sample = Sample { data: Bytes::from(data), duration: Duration::from_millis(20), ..Default::default() };
+                    let _ = audio_track.write_sample(&sample).await;
+                }
+            })
+        };
+
         // Watch for the end: host or player ends it, the connection drops, the game closes,
         // or the time limit is reached.
         let limit = Duration::from_secs(self.settings.lock().unwrap().max_minutes.max(5) * 60);
@@ -734,6 +772,7 @@ impl Host {
         })
         .await;
         writer.abort();
+        audio_writer.abort();
         let _ = tokio::time::timeout(Duration::from_secs(5), pc.close()).await;
         drop(dc);
         drop(pc);
@@ -769,4 +808,31 @@ fn close_game(game: &steam::Game) {
             p.kill();
         }
     }
+}
+
+/// Connection servers for this session, as sent by the Blaze server (STUN, and a relay login when it has a relay).
+fn ice_servers(v: &Value) -> Vec<RTCIceServer> {
+    let mut list = Vec::new();
+    for s in v.as_array().into_iter().flatten() {
+        let urls: Vec<String> = match &s["urls"] {
+            Value::String(u) => vec![u.clone()],
+            Value::Array(a) => a.iter().filter_map(|x| x.as_str().map(String::from)).collect(),
+            _ => vec![],
+        };
+        // This WebRTC library relays over UDP only; browsers use the TCP entries.
+        let urls: Vec<String> = urls.into_iter().filter(|u| !u.contains("transport=tcp") && !u.starts_with("turns:")).collect();
+        if urls.is_empty() {
+            continue;
+        }
+        list.push(RTCIceServer {
+            urls,
+            username: s["username"].as_str().unwrap_or_default().to_string(),
+            credential: s["credential"].as_str().unwrap_or_default().to_string(),
+            ..Default::default()
+        });
+    }
+    if list.is_empty() {
+        list.push(RTCIceServer { urls: vec!["stun:stun.l.google.com:19302".into(), "stun:stun.cloudflare.com:3478".into()], ..Default::default() });
+    }
+    list
 }

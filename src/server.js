@@ -64,7 +64,7 @@ export async function createApp(overrides = {}) {
     console.error(`FastFlare CDN is off: ${e.message}. Set FF_DATA_DIR to a folder the service can write to.`);
     cdn = { handle: () => { throw httpError(503, 'cdn_unavailable'); } };
   }
-  const gamecloud = createGameCloud({ log, fetchImpl: overrides.fetchImpl, pollMs: overrides.blazePollMs });
+  const gamecloud = createGameCloud({ log, fetchImpl: overrides.fetchImpl, pollMs: overrides.blazePollMs, turn: config.blaze });
   const envtime = new EnvTime({ ...config.envtime, query: overrides.timeQuery, log });
 
   function serveStatic(req, res, pathname) {

@@ -12,6 +12,7 @@ import { queryNtp, startNtpServer } from '../src/ntp.js';
 import { localMs } from '../src/clock.js';
 import { leadingZeroBits, analyzeTrace } from '../src/captcha.js';
 import { makePuzzle } from '../src/puzzle.js';
+import { iceServersFor } from '../src/gamecloud.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -777,6 +778,7 @@ test('Blaze: host offers games, player is matched, signals relay both ways, sess
     const play = await (await post('/blaze/play', { appid: '570' })).json();
     assert.ok(play.session && play.key);
     assert.equal(play.name, 'Dota 2');
+    assert.ok(play.iceServers[0].urls.length && !play.iceServers.some((x) => x.username), 'no relay configured: STUN only');
     assert.equal((await post('/blaze/play', { appid: '570' })).status, 404, 'the only host is busy now');
 
     const hp = `/blaze/host/poll?hostId=${hello.hostId}&secret=${hello.secret}`;
@@ -811,4 +813,13 @@ test('Blaze: host offers games, player is matched, signals relay both ways, sess
   } finally {
     await app.stop();
   }
+});
+
+test('Blaze relay logins follow the TURN REST scheme and expire', () => {
+  assert.equal(iceServersFor({ secret: '', urls: ['turn:x'] }, 0).length, 1, 'no secret, no relay');
+  const t = 1_800_000_000_000;
+  const [, relay] = iceServersFor({ secret: 's3cret', urls: ['turn:203.0.113.5:3478?transport=udp'] }, t);
+  assert.deepEqual(relay.urls, ['turn:203.0.113.5:3478?transport=udp']);
+  assert.equal(relay.username, `${t / 1000 + 4 * 3600}:blaze`);
+  assert.equal(relay.credential, crypto.createHmac('sha1', 's3cret').update(relay.username).digest('base64'));
 });

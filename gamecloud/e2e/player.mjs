@@ -23,7 +23,7 @@ const fail = async (msg) => {
   process.exit(1);
 };
 
-await page.goto(`${base}/play/index.html?debug=1&api=${encodeURIComponent(base)}`);
+await page.goto(`${base}/play/index.html?debug=1&relay=1&api=${encodeURIComponent(base)}`);
 const card = page.locator('.game', { hasText: 'Spacewar' }).first();
 await card.waitFor({ timeout: 30000 }).catch(() => fail('the hosted game is not listed'));
 console.log('listed:', (await card.innerText()).replace(/\s+/g, ' '));
@@ -34,6 +34,32 @@ await page.waitForFunction(() => { const v = document.getElementById('video'); r
   .catch(async () => fail('no video: ' + (await page.locator('#c-msg').innerText().catch(() => '')) + ' / ' + (await page.locator('#toast').innerText().catch(() => ''))));
 const size = await page.evaluate(() => [document.getElementById('video').videoWidth, document.getElementById('video').videoHeight]);
 console.log('video playing at', size.join('x'));
+
+// The connection must go through the relay (both sides were told to use only the relay).
+const route = await page.evaluate(async () => {
+  const rep = await window.__blazePc.getStats();
+  let pair = null;
+  rep.forEach((r) => { if (r.type === 'transport' && r.selectedCandidatePairId) pair = rep.get(r.selectedCandidatePairId); });
+  if (!pair) return 'no selected pair';
+  const l = rep.get(pair.localCandidateId), r = rep.get(pair.remoteCandidateId);
+  return `${l.candidateType} ${l.protocol} ${l.address}:${l.port} -> ${r.candidateType} ${r.address}:${r.port}`;
+});
+console.log('route:', route);
+if (!route.startsWith('relay')) await fail('the stream did not use the relay: ' + route);
+
+// Game sound: the host's tone must arrive with real energy (not silence).
+let sound = null;
+for (let i = 0; i < 20; i++) {
+  await page.waitForTimeout(500);
+  sound = await page.evaluate(async () => {
+    let a = null;
+    (await window.__blazePc.getStats()).forEach((r) => { if (r.type === 'inbound-rtp' && r.kind === 'audio') a = r; });
+    return a && { packets: a.packetsReceived, energy: a.totalAudioEnergy, level: a.audioLevel, codec: a.codecId, playing: !document.getElementById('sound').paused };
+  });
+  if (sound && sound.packets > 50 && (sound.energy > 0.01 || sound.level > 0.01)) break;
+}
+console.log('sound:', JSON.stringify(sound));
+if (!sound || !(sound.packets > 50) || !(sound.energy > 0.01 || sound.level > 0.01)) await fail('no game sound: ' + JSON.stringify(sound));
 
 // Type into the game through the stream.
 await page.mouse.click(640, 360);
@@ -78,4 +104,4 @@ for (let i = 0; i < 30; i++) {
 console.log('game process after leaving:', still ? 'STILL RUNNING ' + still + '\n' + execSync('ps -o pid,ppid,stat,args -p ' + still.split(/\s+/).join(',') + ' || true').toString() : 'closed');
 await browser.close();
 if (still) process.exit(1);
-console.log('PASS: listed, streamed, typed, and closed after leaving');
+console.log('PASS: listed, streamed through the relay with sound, typed, and closed after leaving');
