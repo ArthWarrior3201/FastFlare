@@ -1,6 +1,11 @@
 // Builds the FastFlare Shield threat database from ClamAV's public signature files.
 //
-//   node tools/shield-db.mjs <folder with main/daily .cvd or .cld files> <output folder> [scam-domains.txt]
+//   node tools/shield-db.mjs <folder with main/daily .cvd or .cld files> <output folder> [scam-domains.txt] [android folder]
+//
+// With an android folder, the same data is also written for FastFlare Shield for Android:
+//   shield.db.gz  gzipped text: "VERSION=<n>", "[hashes]" then "<md5 or sha256 hex>:<name>" lines,
+//                 "[domains]" then "0.0.0.0 <domain>" lines
+//   sha256        "<sha256 of shield.db.gz>  shield.db.gz" (the app checks the download against it)
 //
 // Only exact file fingerprints are used (MD5, SHA-1 and SHA-256 of whole files, each tied to a
 // file size): a file is reported only when it is byte-for-byte a known malware sample. There are
@@ -17,7 +22,7 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import crypto from 'node:crypto';
 
-const [cvdDir, outDir, scamFile] = process.argv.slice(2);
+const [cvdDir, outDir, scamFile, androidDir] = process.argv.slice(2);
 if (!cvdDir || !outDir) {
   console.error('usage: shield-db.mjs <cvd dir> <out dir> [scam domains]');
   process.exit(2);
@@ -134,8 +139,9 @@ const gz = zlib.gzipSync(Buffer.concat(parts), { level: 9 });
 fs.writeFileSync(path.join(outDir, 'shield.db.gz'), gz);
 
 let scam = 0;
+let doms = [];
 if (scamFile && fs.existsSync(scamFile)) {
-  const doms = [...new Set(fs.readFileSync(scamFile, 'utf8').split('\n').map((l) => l.trim().toLowerCase().replace(/^\*\./, '').replace(/^(0\.0\.0\.0|127\.0\.0\.1)\s+/, ''))
+  doms = [...new Set(fs.readFileSync(scamFile, 'utf8').split('\n').map((l) => l.trim().toLowerCase().replace(/^\*\./, '').replace(/^(0\.0\.0\.0|127\.0\.0\.1)\s+/, ''))
     .filter((d) => d && !d.startsWith('#') && !d.startsWith('!') && /^[a-z0-9.-]+\.[a-z]{2,}$/.test(d)))].sort();
   fs.writeFileSync(path.join(outDir, 'scam-domains.txt'), doms.join('\n') + '\n');
   scam = doms.length;
@@ -151,4 +157,18 @@ const meta = {
   sources: ['ClamAV signature database (GPL-2.0)', 'jarelllama Scam Blocklist (light)'],
 };
 fs.writeFileSync(path.join(outDir, 'meta.json'), JSON.stringify(meta, null, 2));
+
+if (androidDir) {
+  const nameOf = [...names.keys()];
+  const lines = ['# FastFlare Shield threat database for Android', `# version: ${version}`, `VERSION=${version}`, '[hashes]'];
+  for (const t of ['sha256', 'md5']) for (const [h, v] of sets[t]) lines.push(`${h}:${nameOf[v.name] || ''}`);
+  lines.push('[domains]');
+  for (const dm of doms) lines.push(`0.0.0.0 ${dm}`);
+  const agz = zlib.gzipSync(Buffer.from(lines.join('\n') + '\n', 'utf8'), { level: 9 });
+  fs.mkdirSync(androidDir, { recursive: true });
+  fs.writeFileSync(path.join(androidDir, 'shield.db.gz'), agz);
+  const sum = crypto.createHash('sha256').update(agz).digest('hex');
+  fs.writeFileSync(path.join(androidDir, 'sha256'), `${sum}  shield.db.gz\n`);
+  console.log(`android database: ${agz.length} bytes, ${sets.sha256.size + sets.md5.size} hashes, ${doms.length} domains, sha256 ${sum}`);
+}
 console.log(JSON.stringify({ ...meta, stats }, null, 2));

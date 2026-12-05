@@ -9,7 +9,7 @@ const base = (process.argv[2] || 'https://arthwarrior3201.github.io/FastFlare').
 const browser = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', headless: true });
 const page = await (await browser.newContext({ acceptDownloads: true })).newPage();
 let failed = 0;
-for (const [html, json, dir] of [['shield.html', 'downloads/shield.json', 'downloads/'], ['blaze.html', 'downloads/blaze/blaze.json', 'downloads/blaze/']]) {
+for (const [html, json, dir] of [['shield.html', 'downloads/shield.json', 'downloads/'], ['blaze.html', 'downloads/blaze/blaze.json', 'downloads/blaze/'], ['shield.html', 'downloads/android/shield-android.json', 'downloads/android/']]) {
   const manifest = await (await fetch(`${base}/${json}`, { cache: 'no-store' })).json();
   await page.goto(`${base}/${html}`, { waitUntil: 'load', timeout: 60000 });
   await page.waitForFunction(() => window.__ffMirror && window.__ffMirror.ready, null, { timeout: 10000 }).catch(() => {});
@@ -33,4 +33,17 @@ for (const [html, json, dir] of [['shield.html', 'downloads/shield.json', 'downl
   }
 }
 await browser.close();
+
+// The Android app's threat database: both files reachable, and the checksum matches.
+try {
+  const sum = (await (await fetch(`${base}/shielddb/sha256`, { cache: 'no-store' })).text()).trim().split(/\s+/)[0];
+  const r = await fetch(`${base}/shielddb/shield.db.gz`, { cache: 'no-store' });
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  const db = Buffer.from(await r.arrayBuffer());
+  if (crypto.createHash('sha256').update(db).digest('hex') !== sum) throw new Error('checksum differs');
+  console.log(`OK    shielddb/shield.db.gz (${db.length} bytes, checksum matches shielddb/sha256)`);
+} catch (e) {
+  failed++;
+  console.log(`FAIL  shielddb/shield.db.gz: ${e.message}`);
+}
 process.exit(failed ? 1 : 0);

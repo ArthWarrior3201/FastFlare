@@ -2,7 +2,7 @@ name: Deploy docs to GitHub Pages
 on:
   push:
     branches: [main]
-    paths: ['docs/**', 'tools/verify-downloads.mjs', 'tools/pages-build.mjs', 'tools/shield-db.mjs', 'tools/blaze-saves.mjs', '.github/workflows/pages.yml']
+    paths: ['docs/**', 'tools/verify-downloads.mjs', 'tools/pages-build.mjs', 'tools/shield-db.mjs', 'tools/check-android-db.mjs', 'tools/blaze-saves.mjs', '.github/workflows/pages.yml']
   schedule:
     - cron: '17 3 * * *' # daily: refresh FastFlare Shield threat data
   workflow_dispatch:
@@ -52,7 +52,9 @@ jobs:
           curl -fsSL "https://raw.githubusercontent.com/jarelllama/Scam-Blocklist/main/$path" -o scam.txt
           lines=$(wc -l < scam.txt); echo "$lines domains"
           test "$lines" -gt 1000 && test "$lines" -lt 80000
-      - run: node tools/shield-db.mjs cvd _site/shield scam.txt
+      # Desktop database at /shield/, Android database at /shielddb/ (checked the way the Android app loads it)
+      - run: node tools/shield-db.mjs cvd _site/shield scam.txt _site/shielddb
+      - run: node tools/check-android-db.mjs _site/shielddb
       - name: Blaze save locations (Ludusavi manifest)
         run: |
           npm install --no-save --no-audit --no-fund yaml@2

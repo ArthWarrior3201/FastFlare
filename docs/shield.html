@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Shield · FastFlare</title>
-<meta name="description" content="FastFlare Shield: antivirus that only flags real threats, plus scam and fraud website blocking in every browser. Free for Windows, Mac and Linux.">
+<meta name="description" content="FastFlare Shield: antivirus that only flags real threats, plus scam and fraud website blocking in every browser. Free for Windows, Mac, Linux and Android.">
 <link rel="icon" type="image/svg+xml" href="assets/favicon.svg">
 <link rel="stylesheet" href="assets/style.css">
 <style>
@@ -45,7 +45,7 @@
 </header>
 <main>
   <h1>FastFlare <em>Shield</em></h1>
-  <p class="lead">Antivirus that only raises the alarm for real threats, plus protection from scam, fraud and phishing websites in every browser. No browser extensions. Free for Windows, Mac and Linux.</p>
+  <p class="lead">Antivirus that only raises the alarm for real threats, plus protection from scam, fraud and phishing websites in every browser. No browser extensions. Free for Windows, Mac, Linux and Android.</p>
   <div class="hero-dl">
     <a class="btn" id="dl-main" href="downloads/FastFlare-Shield-Setup.exe" download>Download for Windows</a>
     <a class="btn ghost" href="#downloads">Other systems</a>
@@ -75,6 +75,7 @@
     <tr><td>macOS app only</td><td><a href="downloads/FastFlare-Shield-mac.app.zip" download>FastFlare-Shield-mac.app.zip</a></td><td data-size="FastFlare-Shield-mac.app.zip"></td></tr>
     <tr><td>Ubuntu, Debian, Mint</td><td><a href="downloads/fastflare-shield_amd64.deb" download>fastflare-shield_amd64.deb</a></td><td data-size="fastflare-shield_amd64.deb"></td></tr>
     <tr><td>Fedora, RHEL, openSUSE</td><td><a href="downloads/fastflare-shield.x86_64.rpm" download>fastflare-shield.x86_64.rpm</a></td><td data-size="fastflare-shield.x86_64.rpm"></td></tr>
+    <tr><td>Android phones and tablets</td><td><a href="downloads/android/FastFlare-Shield.apk" download>FastFlare-Shield.apk</a></td><td data-size="FastFlare-Shield.apk"></td></tr>
   </table>
 
   <h2>Install</h2>
@@ -82,6 +83,7 @@
     <button class="btn ghost" role="tab" data-os="win" aria-selected="true">Windows</button>
     <button class="btn ghost" role="tab" data-os="mac" aria-selected="false">Mac</button>
     <button class="btn ghost" role="tab" data-os="linux" aria-selected="false">Linux</button>
+    <button class="btn ghost" role="tab" data-os="android" aria-selected="false">Android</button>
   </div>
   <div class="os" data-show="win">
     <ol class="steps">
@@ -107,6 +109,14 @@
       <li><strong>Open</strong>Find FastFlare Shield in your applications menu.</li>
     </ol>
   </div>
+  <div class="os" data-show="android" hidden>
+    <ol class="steps">
+      <li><strong>Samsung phones: turn off Auto Blocker first</strong>Auto Blocker stops every app that doesn't come from an app store. Open <em>Settings → Security and privacy → Auto Blocker</em> and switch it off before installing. You can switch it back on afterwards.</li>
+      <li><strong>Install</strong>Open <code>FastFlare-Shield.apk</code> from your downloads (or the <em>Files</em> app). If Android asks, allow your browser or Files app to install unknown apps.</li>
+      <li><strong>If Google Play Protect says the app is harmful</strong>Tap <em>More details</em>, then <em>Install anyway</em>. FastFlare Shield is safe. Play Protect flags it because, like any antivirus, it uses abilities that malware also asks for: reading your files to scan them, seeing which apps are installed, and a local VPN that filters scam sites on your phone.</li>
+      <li><strong>Open FastFlare Shield</strong>It downloads the latest threat data. Turn on protection inside the app.</li>
+    </ol>
+  </div>
   <p class="fine">If your browser says a download "couldn't be completed" or was blocked, open your downloads list (<kbd>Ctrl</kbd> + <kbd>J</kbd>) and choose <em>Keep</em>. Browsers are cautious with new programs. Some other antivirus products also block new programs on sight; allow the file in that product if needed.</p>
 
   <h2>How Detection Works</h2>
@@ -129,16 +139,20 @@
   var $ = function (id) { return document.getElementById(id); };
   var DATA = 'https://arthwarrior3201.github.io/FastFlare/shield';
   var ua = navigator.userAgent, plat = navigator.platform || '';
-  var os = /Android|iPhone|iPad/.test(ua) ? 'mobile' : /Mac/.test(plat) || /Mac OS X/.test(ua) ? 'mac' : /Linux/.test(plat) ? 'linux' : 'win';
+  var os = /Android/.test(ua) ? 'android' : /iPhone|iPad/.test(ua) ? 'mobile' : /Mac/.test(plat) || /Mac OS X/.test(ua) ? 'mac' : /Linux/.test(plat) ? 'linux' : 'win';
   var main = $('dl-main');
   if (os === 'mac') { main.href = 'downloads/FastFlare-Shield.dmg'; main.textContent = 'Download for Mac'; }
   if (os === 'linux') { main.href = /Fedora|Red Hat|SUSE/i.test(ua) ? 'downloads/fastflare-shield.x86_64.rpm' : 'downloads/fastflare-shield_amd64.deb'; main.textContent = 'Download for Linux'; }
-  if (os === 'mobile') { main.removeAttribute('download'); main.href = '#downloads'; main.textContent = 'Available for computers'; $('dl-note').textContent = 'FastFlare Shield runs on Windows, Mac and Linux computers.'; }
+  if (os === 'android') { main.href = 'downloads/android/FastFlare-Shield.apk'; main.textContent = 'Download for Android'; }
+  if (os === 'mobile') { main.removeAttribute('download'); main.href = '#downloads'; main.textContent = 'Available for computers'; $('dl-note').textContent = 'FastFlare Shield runs on Windows, Mac, Linux and Android.'; }
 
   var size = function (b) { return b < 1048576 ? (b / 1024).toFixed(0) + ' KB' : (b / 1048576).toFixed(1) + ' MB'; };
   fetch('downloads/shield.json', { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) {
     if (!j) return;
     $('ver').textContent = j.version;
+    j.files.forEach(function (f) { var td = document.querySelector('[data-size="' + f.file + '"]'); if (td) td.textContent = size(f.bytes); });
+  }).catch(function () {});
+  fetch('downloads/android/shield-android.json', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (j) {
     j.files.forEach(function (f) { var td = document.querySelector('[data-size="' + f.file + '"]'); if (td) td.textContent = size(f.bytes); });
   }).catch(function () {});
 
