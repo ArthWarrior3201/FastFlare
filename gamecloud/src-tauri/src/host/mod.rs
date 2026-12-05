@@ -720,7 +720,6 @@ impl Host {
         }
         stop.store(true, Ordering::SeqCst);
         input_stop.store(true, Ordering::SeqCst);
-        drop(in_tx);
         let _ = tauri::async_runtime::spawn_blocking(move || {
             let _ = capture_thread.join();
             let _ = input_thread.join();
