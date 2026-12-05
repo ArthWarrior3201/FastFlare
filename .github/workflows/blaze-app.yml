@@ -64,8 +64,147 @@ jobs:
               cp "$(find $B -path '*bundle/rpm/*.rpm' | head -1)" out/blaze.x86_64.rpm ;;
           esac
           ls -la out
+      - name: End-to-end test (Linux) - a real session from host app to browser player
+        if: runner.os == 'Linux'
+        working-directory: .
+        run: bash gamecloud/e2e/run.sh gamecloud/out/blaze_amd64.deb
       - uses: actions/upload-artifact@v4
         with:
           name: blaze-${{ runner.os }}
           path: gamecloud/out/*
           if-no-files-found: error
+
+  android:
+    runs-on: ubuntu-22.04
+    defaults:
+      run:
+        working-directory: gamecloud
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: android-actions/setup-android@v3
+      - name: Android SDK and NDK
+        run: |
+          sdkmanager --install "ndk;27.0.12077973" "platforms;android-34" "build-tools;34.0.0" > /dev/null
+          echo "NDK_HOME=$ANDROID_HOME/ndk/27.0.12077973" >> $GITHUB_ENV
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android,i686-linux-android
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: gamecloud/src-tauri -> target
+      - run: npm install --no-audit --no-fund
+      - run: npx tauri icon icon.png
+      - run: npx tauri android init --ci
+      - run: npx tauri android build --apk --ci
+      - name: Signing key (repository secret if set, otherwise a cached key)
+        id: key
+        uses: actions/cache@v4
+        with:
+          path: ~/blaze-signing
+          key: blaze-android-signing-v1
+      - name: Sign
+        env:
+          KS_B64: ${{ secrets.BLAZE_KEYSTORE }}
+          KS_PASS: ${{ secrets.BLAZE_KEYSTORE_PASSWORD }}
+        run: |
+          set -e
+          mkdir -p ~/blaze-signing out
+          if [ -n "$KS_B64" ]; then echo "$KS_B64" | base64 -d > ~/blaze-signing/ks.jks; echo -n "$KS_PASS" > ~/blaze-signing/pass; fi
+          if [ ! -f ~/blaze-signing/ks.jks ]; then
+            openssl rand -hex 16 | tr -d '\n' > ~/blaze-signing/pass
+            keytool -genkeypair -keystore ~/blaze-signing/ks.jks -alias blaze -keyalg RSA -keysize 2048 -validity 10000 \
+              -storepass "$(cat ~/blaze-signing/pass)" -keypass "$(cat ~/blaze-signing/pass)" -dname "CN=Blaze, O=Blaze"
+          fi
+          apk=$(find src-tauri/gen/android -name '*universal*release*unsigned*.apk' -o -name '*release-unsigned.apk' | head -1)
+          echo "unsigned: $apk"
+          BT=$ANDROID_HOME/build-tools/34.0.0
+          $BT/zipalign -f -p 4 "$apk" aligned.apk
+          $BT/apksigner sign --ks ~/blaze-signing/ks.jks --ks-pass file:$HOME/blaze-signing/pass --out out/Blaze.apk aligned.apk
+          $BT/apksigner verify --print-certs out/Blaze.apk | head -3
+          ls -la out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: blaze-Android
+          path: gamecloud/out/*
+          if-no-files-found: error
+
+  ios:
+    runs-on: macos-latest
+    defaults:
+      run:
+        working-directory: gamecloud
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: gamecloud/src-tauri -> target
+      - run: brew install xcodegen || true
+      - run: npm install --no-audit --no-fund
+      - run: npx tauri icon icon.png
+      - run: npx tauri ios init --ci
+      - name: Build without code signing (for sideloading tools, which sign it)
+        run: |
+          set -e
+          proj=$(ls -d src-tauri/gen/apple/*.xcodeproj | head -1)
+          scheme=$(xcodebuild -list -project "$proj" | awk '/Schemes:/{f=1;next} f&&NF{print $1; exit}')
+          echo "project $proj scheme $scheme"
+          xcodebuild -project "$proj" -scheme "$scheme" -configuration release -sdk iphoneos -destination 'generic/platform=iOS' \
+            -derivedDataPath build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" ARCHS=arm64 build | tail -40
+          app=$(find build -path '*iphoneos/*.app' -maxdepth 6 -type d | head -1)
+          echo "app: $app"
+          mkdir -p out Payload && cp -R "$app" Payload/ && zip -qr out/Blaze.ipa Payload && ls -la out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: blaze-iOS
+          path: gamecloud/out/*
+          if-no-files-found: error
+
+  publish:
+    needs: [desktop, android, ios]
+    if: ${{ !cancelled() && needs.desktop.result == 'success' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/download-artifact@v4
+        with:
+          path: dl
+          pattern: blaze-*
+          merge-multiple: true
+      - name: Store installers in docs/downloads/blaze
+        run: |
+          set -e
+          mkdir -p docs/downloads/blaze
+          cp dl/* docs/downloads/blaze/
+          cd docs/downloads/blaze
+          node -e '
+            const fs=require("fs"),c=require("crypto");
+            const files=fs.readdirSync(".").filter(f=>f!=="blaze.json").map(f=>({file:f,bytes:fs.statSync(f).size,sha256:c.createHash("sha256").update(fs.readFileSync(f)).digest("hex")}));
+            fs.writeFileSync("blaze.json",JSON.stringify({version:require("../../../gamecloud/src-tauri/tauri.conf.json").version,built:new Date().toISOString(),files},null,2));
+          '
+          ls -la
+      - name: Commit
+        run: |
+          git config user.name "FastFlare Builds"
+          git config user.email "builds@users.noreply.github.com"
+          git add docs/downloads/blaze
+          git commit -m "Blaze installers from build ${{ github.run_id }}" || { echo "No changes"; exit 0; }
+          for i in 1 2 3; do git pull --rebase -q && git push -q && break; sleep 5; done
+      - name: Publish the website
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run pages.yml --ref main

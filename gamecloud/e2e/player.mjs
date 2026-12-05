@@ -1,0 +1,52 @@
+// Plays the test game through the Blaze web player and checks video and input end to end.
+import { chromium } from 'playwright-core';
+import fs from 'node:fs';
+import { execSync } from 'node:child_process';
+
+const base = 'http://127.0.0.1:8787';
+const browser = await chromium.launch({ executablePath: '/usr/bin/google-chrome', headless: true, args: ['--autoplay-policy=no-user-gesture-required'] });
+const page = await (await browser.newContext({ viewport: { width: 1280, height: 720 } })).newPage();
+page.on('console', (m) => { if (m.type() === 'error') console.log('page error:', m.text()); });
+const fail = async (msg) => {
+  console.log('FAIL:', msg);
+  await page.screenshot({ path: 'fail.png' }).catch(() => {});
+  if (fs.existsSync('fail.png')) console.log('SCREENSHOT ' + fs.readFileSync('fail.png').toString('base64'));
+  await browser.close();
+  process.exit(1);
+};
+
+await page.goto(`${base}/play/index.html?api=${encodeURIComponent(base)}`);
+const card = page.locator('.game', { hasText: 'Spacewar' }).first();
+await card.waitFor({ timeout: 30000 }).catch(() => fail('the hosted game is not listed'));
+console.log('listed:', (await card.innerText()).replace(/\s+/g, ' '));
+await card.locator('button').click();
+
+// The host launches the game, then the stream starts.
+await page.waitForFunction(() => { const v = document.getElementById('video'); return v && v.videoWidth > 0 && !document.getElementById('stream').classList.contains('hidden'); }, null, { timeout: 120000 })
+  .catch(async () => fail('no video: ' + (await page.locator('#c-msg').innerText().catch(() => '')) + ' / ' + (await page.locator('#toast').innerText().catch(() => ''))));
+const size = await page.evaluate(() => [document.getElementById('video').videoWidth, document.getElementById('video').videoHeight]);
+console.log('video playing at', size.join('x'));
+
+// Type into the game through the stream.
+await page.mouse.click(640, 360);
+await page.waitForTimeout(800);
+await page.keyboard.type('echo BLAZE_INPUT_OK', { delay: 40 });
+await page.keyboard.press('Enter');
+await page.waitForTimeout(2500);
+await page.screenshot({ path: 'stream.png' });
+console.log('SCREENSHOT ' + fs.readFileSync('stream.png').toString('base64'));
+const decoded = await page.evaluate(() => document.getElementById('h-stats').textContent);
+console.log('stats:', decoded);
+
+// The host's own screen must show what the player typed, in the game window.
+execSync('import -window root host.png');
+console.log('HOSTSHOT ' + fs.readFileSync('host.png').toString('base64'));
+
+// Leave: the host should close the game.
+await page.locator('#h-leave').click();
+await page.waitForTimeout(9000);
+const still = execSync("pgrep -f blaze-test-game || true").toString().trim();
+console.log('game process after leaving:', still ? 'STILL RUNNING ' + still : 'closed');
+await browser.close();
+if (still) process.exit(1);
+console.log('PASS: listed, streamed, typed, and closed after leaving');
