@@ -129,6 +129,8 @@
   function startPeer() {
     pc = new RTCPeerConnection({ iceServers: ICE });
     if (DEBUG) {
+      window.__blazePc = pc;
+      pc.addEventListener('track', function (e) { console.log('[blaze] track ' + e.track.kind + ' streams ' + e.streams.length); });
       pc.oniceconnectionstatechange = function () { console.log('[blaze] ICE ' + pc.iceConnectionState); };
       pc.onicecandidate = function (e) { console.log('[blaze] local candidate ' + (e.candidate ? e.candidate.candidate : 'done')); };
     }

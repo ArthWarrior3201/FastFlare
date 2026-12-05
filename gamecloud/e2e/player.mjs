@@ -9,6 +9,14 @@ const page = await (await browser.newContext({ viewport: { width: 1280, height: 
 page.on('console', (m) => { if (m.type() === 'error' || m.text().startsWith('[blaze]')) console.log('page:', m.text()); });
 const fail = async (msg) => {
   console.log('FAIL:', msg);
+  const st = await page.evaluate(async () => {
+    const pc = window.__blazePc; if (!pc) return 'no pc';
+    const out = [];
+    (await pc.getStats()).forEach((r) => { if (r.type === 'inbound-rtp' || r.type === 'transport' || r.type === 'codec') out.push(JSON.stringify(r)); });
+    out.push('transceivers: ' + pc.getTransceivers().map((t) => t.mid + ':' + t.currentDirection + ':' + (t.receiver.track && t.receiver.track.readyState)).join(', '));
+    return out.join('\n');
+  }).catch((e) => 'stats error ' + e);
+  console.log('STATS', st);
   await page.screenshot({ path: 'fail.png' }).catch(() => {});
   if (fs.existsSync('fail.png')) console.log('SCREENSHOT ' + fs.readFileSync('fail.png').toString('base64'));
   await browser.close();

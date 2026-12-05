@@ -563,7 +563,8 @@ impl Host {
         let _ = tokio::time::timeout(Duration::from_secs(8), gathered.recv()).await;
         let local = pc.local_description().await.ok_or("no local description")?;
         if debug {
-            eprintln!("[blaze] answer candidates:\n{}", local.sdp.lines().filter(|l| l.starts_with("a=candidate")).collect::<Vec<_>>().join("\n"));
+            let video: Vec<&str> = local.sdp.split("m=").filter(|m| m.starts_with("video")).flat_map(|m| m.lines()).filter(|l| !l.starts_with("a=candidate") && !l.starts_with("a=rtcp-fb")).collect();
+            eprintln!("[blaze] answer video section:\n m={}", video.join("\n "));
         }
         self.post("/blaze/signal".into(), json!({ "session": session, "role": "host", "hostId": id, "secret": secret, "data": { "type": "answer", "sdp": local.sdp } })).await?;
         let _ = self.post(format!("/blaze/session/{session}/state"), json!({ "hostId": id, "secret": secret, "state": "live" })).await;
