@@ -499,6 +499,19 @@ impl Host {
             })
         };
 
+        // Add the video track before the offer arrives, so it binds to the player's video slot.
+        let sender = pc.add_track(Arc::clone(&track) as Arc<dyn TrackLocal + Send + Sync>).await.map_err(|e| e.to_string())?;
+        let want_key = Arc::new(AtomicBool::new(true));
+        {
+            let want_key = want_key.clone();
+            tokio::spawn(async move {
+                while let Ok((pkts, _)) = sender.read_rtcp().await {
+                    if pkts.iter().any(|p| p.as_any().downcast_ref::<PictureLossIndication>().is_some()) {
+                        want_key.store(true, Ordering::SeqCst);
+                    }
+                }
+            });
+        }
         // The player's browser makes the offer (with its input channel); this PC answers.
         let channel: Arc<Mutex<Option<Arc<webrtc::data_channel::RTCDataChannel>>>> = Arc::new(Mutex::new(None));
         {
@@ -545,18 +558,6 @@ impl Host {
             eprintln!("[blaze] offer from player:\n{offer}");
         }
         pc.set_remote_description(RTCSessionDescription::offer(offer).map_err(|e| e.to_string())?).await.map_err(|e| e.to_string())?;
-        let sender = pc.add_track(Arc::clone(&track) as Arc<dyn TrackLocal + Send + Sync>).await.map_err(|e| e.to_string())?;
-        let want_key = Arc::new(AtomicBool::new(true));
-        {
-            let want_key = want_key.clone();
-            tokio::spawn(async move {
-                while let Ok((pkts, _)) = sender.read_rtcp().await {
-                    if pkts.iter().any(|p| p.as_any().downcast_ref::<PictureLossIndication>().is_some()) {
-                        want_key.store(true, Ordering::SeqCst);
-                    }
-                }
-            });
-        }
         let answer = pc.create_answer(None).await.map_err(|e| e.to_string())?;
         let mut gathered = pc.gathering_complete_promise().await;
         pc.set_local_description(answer).await.map_err(|e| e.to_string())?;

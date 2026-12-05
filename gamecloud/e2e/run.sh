@@ -46,6 +46,6 @@ npm init -y >/dev/null && npm install --no-audit --no-fund playwright-core@1 >/d
 cp "$ROOT/gamecloud/e2e/player.mjs" .
 status=0
 node player.mjs || status=$?
-echo "--- host log"; grep -v "a=" /tmp/host.log | tail -60 || true
+echo "--- host log"; grep -vE "^\[blaze\] capture" /tmp/host.log | grep -vE "a=candidate|a=rtcp-fb|a=extmap" | head -120 || true; grep -E "^\[blaze\] capture" /tmp/host.log | tail -3 || true
 echo "--- server log"; tail -20 /tmp/server.log || true
 exit $status
