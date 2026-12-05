@@ -40,6 +40,39 @@ mod imp {
             .map(Win)
     }
 
+    fn simple(s: &str) -> String {
+        s.chars().filter(|c| c.is_alphanumeric()).collect::<String>().to_lowercase()
+    }
+
+    /// Fallback when no window belongs to the game's processes: a window whose app is named like the game.
+    pub fn find_window_named(game: &str) -> Option<Win> {
+        let want = simple(game);
+        if want.len() < 3 {
+            return None;
+        }
+        Window::all()
+            .ok()?
+            .into_iter()
+            .filter(|w| {
+                let app = simple(&w.app_name().unwrap_or_default());
+                !app.is_empty() && (app == want || app.starts_with(&want) || want.starts_with(&app))
+            })
+            .filter(|w| w.width().unwrap_or(0) >= 320 && w.height().unwrap_or(0) >= 200)
+            .max_by_key(|w| w.width().unwrap_or(0) as u64 * w.height().unwrap_or(0) as u64)
+            .map(Win)
+    }
+
+    /// For troubleshooting: the windows this app can see.
+    pub fn describe_windows() -> Vec<String> {
+        match Window::all() {
+            Ok(all) => all
+                .iter()
+                .map(|w| format!("pid {:?} app {:?} title {:?} {}x{} minimized {:?}", w.pid().ok(), w.app_name().unwrap_or_default(), w.title().unwrap_or_default(), w.width().unwrap_or(0), w.height().unwrap_or(0), w.is_minimized().ok()))
+                .collect(),
+            Err(e) => vec![format!("window list error: {e}")],
+        }
+    }
+
     impl Win {
         pub fn rect(&self) -> Option<Rect> {
             Some(Rect { x: self.0.x().ok()?, y: self.0.y().ok()?, w: self.0.width().ok()?, h: self.0.height().ok()? })
@@ -87,6 +120,14 @@ mod imp {
         Some(Rect { x: t.dst_x as i32, y: t.dst_y as i32, w: g.width as u32, h: g.height as u32 })
     }
 
+    pub fn find_window_named(_game: &str) -> Option<Win> {
+        None
+    }
+
+    pub fn describe_windows() -> Vec<String> {
+        Vec::new()
+    }
+
     pub fn find_window(pids: &[u32]) -> Option<Win> {
         let (conn, screen) = x11rb::connect(None).ok()?;
         let root = conn.setup().roots[screen].root;
@@ -125,7 +166,7 @@ mod imp {
     }
 }
 
-pub use imp::{find_window, Win};
+pub use imp::{describe_windows, find_window, find_window_named, Win};
 
 /// Output size: the window scaled down to fit 1280x720, both sides even (H.264 needs that).
 pub fn out_size(w: u32, h: u32) -> (u32, u32) {

@@ -444,8 +444,23 @@ impl Host {
                     break w;
                 }
             }
+            // The game's processes may not be recognisable (launchers, helpers): match its window by app name.
+            if started.elapsed() > Duration::from_secs(8) {
+                if let Some(w) = capture::find_window_named(&game.name) {
+                    break w;
+                }
+            }
+            if std::env::var("BLAZE_DEBUG").is_ok() && started.elapsed().as_secs() % 10 == 0 {
+                eprintln!("[blaze] waiting for {} (install dir {}): game processes {:?}", game.name, game.install_dir.display(), pids);
+                for w in capture::describe_windows() {
+                    eprintln!("[blaze]   window: {w}");
+                }
+            }
             tokio::time::sleep(Duration::from_secs(1)).await;
         };
+        if std::env::var("BLAZE_DEBUG").is_ok() {
+            eprintln!("[blaze] found the game window: {:?}", window.rect());
+        }
         tokio::time::sleep(Duration::from_secs(2)).await;
 
         // WebRTC: one H.264 video track and one data channel for input.
