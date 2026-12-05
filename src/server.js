@@ -8,6 +8,7 @@ import { CORS, send, readBody, clientIp, httpError } from './util.js';
 import { createCaptcha } from './captcha.js';
 import { createSiteRegistry } from './sites.js';
 import { createCdn } from './cdn/cdn.js';
+import { createGameCloud } from './gamecloud.js';
 import { EnvTime, formatTime } from './envtime.js';
 import { startNtpServer } from './ntp.js';
 
@@ -63,6 +64,7 @@ export async function createApp(overrides = {}) {
     console.error(`FastFlare CDN is off: ${e.message}. Set FF_DATA_DIR to a folder the service can write to.`);
     cdn = { handle: () => { throw httpError(503, 'cdn_unavailable'); } };
   }
+  const gamecloud = createGameCloud({ log, fetchImpl: overrides.fetchImpl, pollMs: overrides.blazePollMs });
   const envtime = new EnvTime({ ...config.envtime, query: overrides.timeQuery, log });
 
   function serveStatic(req, res, pathname) {
@@ -187,6 +189,9 @@ export async function createApp(overrides = {}) {
       // --- CDN: encrypted file bundles ---------------------------------------------------------
       if (p.startsWith('/cdn/')) return await cdn.handle(req, res, url);
 
+      // --- Blaze: matchmaking and connection set-up for peer-to-peer game streaming ----------
+      if (p.startsWith('/blaze/')) return await gamecloud.handle(req, res, url, ip);
+
       // Self-serve keys: anyone can create a site key for their own website addresses.
       if (p === '/sites/register' && req.method === 'POST') {
         const b = await readBody(req);
@@ -247,6 +252,7 @@ export async function createApp(overrides = {}) {
   async function stop() {
     envtime.stop();
     captcha.close();
+    gamecloud.close();
     ntp?.close();
     await new Promise((r) => server.close(r));
     server.closeAllConnections?.();

@@ -2,7 +2,7 @@ name: Deploy docs to GitHub Pages
 on:
   push:
     branches: [main]
-    paths: ['docs/**', 'tools/pages-build.mjs', 'tools/shield-db.mjs', '.github/workflows/pages.yml']
+    paths: ['docs/**', 'tools/pages-build.mjs', 'tools/shield-db.mjs', 'tools/blaze-saves.mjs', '.github/workflows/pages.yml']
   schedule:
     - cron: '17 3 * * *' # daily: refresh FastFlare Shield threat data
   workflow_dispatch:
@@ -53,6 +53,11 @@ jobs:
           lines=$(wc -l < scam.txt); echo "$lines domains"
           test "$lines" -gt 1000 && test "$lines" -lt 80000
       - run: node tools/shield-db.mjs cvd _site/shield scam.txt
+      - name: Blaze save locations (Ludusavi manifest)
+        run: |
+          npm install --no-save --no-audit --no-fund yaml@2
+          curl -fsSL https://raw.githubusercontent.com/mtkennerly/ludusavi-manifest/master/data/manifest.yaml -o manifest.yaml
+          node tools/blaze-saves.mjs manifest.yaml _site/blaze
       - uses: actions/upload-pages-artifact@v3
         with:
           path: _site

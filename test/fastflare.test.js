@@ -751,3 +751,64 @@ test('CDN public uploads: human check instead of a token, key only at the end, l
     assert.equal((await up('d.txt', 'owner is not limited', { Authorization: 'Bearer owner-token' })).status, 201);
   }, { publicFileMaxBytes: 2000, publicDayFiles: 2 });
 });
+
+test('Blaze: host offers games, player is matched, signals relay both ways, sessions end cleanly', { timeout: 30000 }, async () => {
+  const fakeSteam = async (u) => ({ ok: true, json: async () => ({ items: [{ id: 570, name: 'Dota 2', type: 'app' }, { id: 730, name: 'Counter-Strike 2', type: 'app' }] }) });
+  const app = await createApp({ quiet: true, port: 0, host: '127.0.0.1', ntp: { enabled: false }, blazePollMs: 400, fetchImpl: fakeSteam, envtime: { providers: [{ host: 'a' }, { host: 'b' }, { host: 'c' }], pollMs: 60000 }, timeQuery: () => Promise.resolve({ offsetMs: 0, rttMs: 5 }) });
+  const { port } = await app.start();
+  const base = `http://127.0.0.1:${port}`;
+  const post = (p, b) => fetch(base + p, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) });
+  const get = (p) => fetch(base + p).then((r) => r.json());
+  try {
+    assert.equal((await post('/blaze/play', { appid: '570' })).status, 404, 'no hosts online: no_host');
+
+    const hello = await (await post('/blaze/host/hello', { games: [{ id: 570, name: 'Dota 2' }, { id: 'x', name: 'bad' }] })).json();
+    assert.ok(hello.hostId && hello.secret);
+    assert.equal(hello.games, 1, 'invalid game ids are dropped');
+    assert.equal((await post('/blaze/host/hello', { hostId: hello.hostId, secret: 'wrong', games: [] })).status, 403);
+
+    const avail = await get('/blaze/available');
+    assert.deepEqual(avail.games, [{ appid: '570', name: 'Dota 2', hosts: 1 }]);
+    const found = await get('/blaze/search?q=dota');
+    assert.equal(found.games.find((g) => g.appid === '570').hosts, 1);
+    assert.equal(found.games.find((g) => g.appid === '730').hosts, 0);
+
+    assert.equal((await post('/blaze/play', { appid: '730' })).status, 404, 'nobody offers that game');
+    const play = await (await post('/blaze/play', { appid: '570' })).json();
+    assert.ok(play.session && play.key);
+    assert.equal(play.name, 'Dota 2');
+    assert.equal((await post('/blaze/play', { appid: '570' })).status, 404, 'the only host is busy now');
+
+    const hp = `/blaze/host/poll?hostId=${hello.hostId}&secret=${hello.secret}`;
+    let m = await get(hp);
+    assert.equal(m.messages[0].type, 'session');
+    assert.equal(m.messages[0].session, play.session);
+
+    await post(`/blaze/session/${play.session}/state`, { hostId: hello.hostId, secret: hello.secret, state: 'launching' });
+    await post('/blaze/signal', { session: play.session, role: 'host', hostId: hello.hostId, secret: hello.secret, data: { sdp: 'offer' } });
+    const pp = `/blaze/session/${play.session}/poll?key=${play.key}`;
+    m = await get(pp);
+    assert.deepEqual(m.messages.map((x) => x.type), ['status', 'status', 'signal']);
+    assert.equal(m.messages[2].data.sdp, 'offer');
+    assert.equal((await fetch(base + `/blaze/session/${play.session}/poll?key=nope`)).status, 403);
+
+    assert.equal((await post('/blaze/signal', { session: play.session, role: 'player', key: 'nope', data: {} })).status, 403);
+    await post('/blaze/signal', { session: play.session, role: 'player', key: play.key, data: { sdp: 'answer' } });
+    m = await get(hp);
+    assert.equal(m.messages[0].data.sdp, 'answer');
+
+    const t0 = Date.now();
+    m = await get(hp);
+    assert.equal(m.messages.length, 0, 'long-poll times out empty');
+    assert.ok(Date.now() - t0 >= 350);
+
+    await post(`/blaze/session/${play.session}/end`, { key: play.key });
+    m = await get(hp);
+    assert.equal(m.messages[0].type, 'end');
+    assert.equal((await post('/blaze/signal', { session: play.session, role: 'player', key: play.key, data: {} })).status, 404, 'ended sessions take no more signals');
+    const again = await (await post('/blaze/play', { appid: '570' })).json();
+    assert.ok(again.session, 'the host is free again');
+  } finally {
+    await app.stop();
+  }
+});
