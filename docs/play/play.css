@@ -56,6 +56,8 @@ h2 { font-size: 20px; margin: 30px 0 14px; letter-spacing: -.01em; }
 .host-card h1 { font-size: 30px; }
 .session-card { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-top: 14px; padding: 18px 22px; border-radius: 16px; border: 1px solid rgba(255,122,47,.5); background: rgba(255,122,47,.08); }
 .session-card b { display: block; font-size: 17px; }
+.session-card p { margin: 4px 0 0; }
+.perm-btns { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
 .panel { margin-top: 16px; padding: 20px 24px; border-radius: 18px; background: var(--panel); border: 1px solid var(--line); }
 .panel h2 { margin: 0 0 6px; font-size: 18px; }
 .panel-h { display: flex; justify-content: space-between; align-items: center; }

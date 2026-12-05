@@ -79,7 +79,7 @@
   var REASONS = {
     ended: 'The host ended the session.', host_ended: 'The host ended the session.', connection_lost: 'The connection was lost.',
     time_limit: 'The session reached the host\'s time limit.', game_closed: 'The game was closed.', timeout: 'The session timed out.',
-    host_unavailable: 'The host became unavailable.', game_did_not_start: 'The game did not start on the host\'s PC.',
+    host_unavailable: 'The host became unavailable.', game_did_not_start: 'The game did not start on the host\'s PC.', host_needs_permission: 'The host\'s PC isn\'t ready to share games yet. Try again later or choose another game.',
     player_did_not_answer: 'The connection could not be set up.', cancelled: 'The session was cancelled.',
   };
   function step(name, state) { var el = document.querySelector('[data-step=' + name + ']'); if (el) el.className = state || ''; }
@@ -363,6 +363,13 @@
       $('t-auto').checked = st.autostart;
       $('max-min').value = String(st.maxMinutes);
       renderStatus(st.status);
+      var miss = st.missing || [];
+      $('perm-card').classList.toggle('hidden', !miss.length);
+      $('perm-screen').classList.toggle('hidden', miss.indexOf('screen') < 0);
+      $('perm-access').classList.toggle('hidden', miss.indexOf('accessibility') < 0);
+      $('perm-text').textContent = (miss.indexOf('screen') >= 0 ? 'Screen Recording lets Blaze show the game to players. ' : '') +
+        (miss.indexOf('accessibility') >= 0 ? 'Accessibility lets players control the game. ' : '') +
+        'Turn Blaze on in System Settings → Privacy & Security, then quit Blaze (menu bar → Quit) and open it again.';
       var ul = $('games'); ul.innerHTML = '';
       if (!st.steam) { $('games-note').textContent = 'Steam was not found on this PC. Blaze shares games installed through Steam.'; return; }
       if (!st.games.length) { $('games-note').textContent = 'No installed Steam games were found.'; return; }
@@ -407,6 +414,9 @@
     $('max-min').onchange = function () { inv('set_max_minutes', { minutes: +this.value }); };
     $('end-session').onclick = function () { inv('end_session'); };
     $('refresh-games').onclick = function () { inv('refresh_games').then(refresh); };
+    $('perm-screen').onclick = function () { inv('request_permission', { kind: 'screen' }); };
+    $('perm-access').onclick = function () { inv('request_permission', { kind: 'accessibility' }); };
+    window.addEventListener('focus', refresh);
     T.event.listen('host-status', function (e) { renderStatus(e.payload); });
     refresh();
   }

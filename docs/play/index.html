@@ -48,6 +48,13 @@
       </div>
       <label class="sw big"><input type="checkbox" id="t-host"><span></span></label>
     </div>
+    <div id="perm-card" class="session-card warn hidden">
+      <div><b>Blaze needs permission on this Mac</b><p class="muted" id="perm-text"></p></div>
+      <div class="perm-btns">
+        <button class="btn" id="perm-screen">Allow Screen Recording</button>
+        <button class="btn" id="perm-access">Allow Accessibility</button>
+      </div>
+    </div>
     <div id="session-card" class="session-card hidden">
       <div><b id="sess-title"></b><span id="sess-time" class="muted"></span></div>
       <button class="btn danger" id="end-session">End Session</button>

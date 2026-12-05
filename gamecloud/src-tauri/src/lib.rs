@@ -28,11 +28,20 @@ mod desktop {
             "steam": !crate::host::steam::roots().is_empty(),
             "autostart": s.autostart,
             "maxMinutes": s.max_minutes,
+            "missing": crate::host::perms::missing(),
         })
     }
 
     #[tauri::command]
+    fn request_permission(kind: String) {
+        crate::host::perms::request(&kind);
+    }
+
+    #[tauri::command]
     fn set_hosting(app: AppHandle, h: State<H>, on: bool) -> Status {
+        if on && crate::host::perms::missing().contains(&"screen") {
+            crate::host::perms::request("screen");
+        }
         h.0.settings.lock().unwrap().hosting = on;
         h.0.save_settings();
         if !on {
@@ -166,7 +175,7 @@ mod desktop {
                     }
                 }
             })
-            .invoke_handler(tauri::generate_handler![platform, host_state, set_hosting, set_offered, refresh_games, end_session, set_max_minutes, set_autostart])
+            .invoke_handler(tauri::generate_handler![platform, host_state, request_permission, set_hosting, set_offered, refresh_games, end_session, set_max_minutes, set_autostart])
             .run(tauri::generate_context!())
             .expect("error while running Blaze");
     }

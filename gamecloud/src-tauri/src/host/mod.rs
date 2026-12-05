@@ -2,6 +2,7 @@
 pub mod audio;
 pub mod capture;
 pub mod input;
+pub mod perms;
 pub mod saves;
 pub mod steam;
 #[cfg(windows)]
@@ -411,6 +412,12 @@ impl Host {
 
     async fn stream(self: Arc<Self>, app: &AppHandle, session: &str, game: &steam::Game, signals: &mut tokio::sync::mpsc::UnboundedReceiver<Value>, cancel: Arc<AtomicBool>, ice: &Value) -> Result<(), String> {
         let (id, secret) = self.creds();
+        // macOS hides other apps' windows from apps without Screen Recording permission:
+        // fail at once with a clear reason instead of starting a game that can't be shown.
+        if perms::missing().contains(&"screen") {
+            perms::request("screen");
+            return Err("host_needs_permission".into());
+        }
         // Launch through Steam and wait for the game's window.
         match std::env::var("BLAZE_TEST_LAUNCH") {
             // Testing without Steam: run a program from the game's folder instead.
