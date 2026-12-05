@@ -13,6 +13,10 @@ node docs/kit/fastflare-gate.mjs --sitekey=YOUR_SITE_KEY --secret=YOUR_SECRET --
 
 Visitors click "I'm not a robot", the FastFlare server decides to let them through, challenge them or block them, and the gate sends those who pass to the redirect page. Add `--upstream=http://localhost:8080` to put the gate in front of an existing site.
 
+## FastFlare Shield
+
+A desktop antivirus and scam-site blocker for Windows, macOS and Linux (`app/`, built with Tauri). It reports only files that exactly match known malware (ClamAV signatures, rebuilt daily into the website by the Pages workflow), protects Downloads in real time, and blocks scam and fraud sites in every browser through the system hosts file and Quad9 DNS. Installers are built by `.github/workflows/shield-app.yml` into `docs/downloads/`. Download: [Shield](https://arthwarrior3201.github.io/FastFlare/shield.html).
+
 ## Encrypted CDN
 
 Upload through the server; each file is encrypted with AES-256-GCM, split into `.ffencrypted` parts and stored on the `cdn` branch on GitHub (large files) or the server itself. Downloads run on a Vercel edge function (`vercel/`) that decrypts close to the visitor, and need the key returned at upload. Upload page and setup: [CDN](https://arthwarrior3201.github.io/FastFlare/cdn.html).
@@ -38,6 +42,8 @@ Time API: `GET /time?tz=Asia/Kolkata`. NTP on UDP 123 works as a Windows time se
 | `src/ntp.js`, `src/envtime.js` | NTP client and server, consensus clock |
 | `docs/` | Documentation site and the widget `fastflare.js` |
 | `docs/kit/fastflare-gate.mjs` | Gate backend for developers |
+| `app/` | FastFlare Shield desktop app |
+| `docs/downloads/` | Shield installers (built by CI) |
 
 ```sh
 npm test
