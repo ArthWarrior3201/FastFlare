@@ -313,6 +313,9 @@ impl Host {
 
     fn dispatch(self: &Arc<Self>, app: &AppHandle, m: Value) {
         let session = m["session"].as_str().unwrap_or_default().to_string();
+        if std::env::var("BLAZE_DEBUG").is_ok() {
+            eprintln!("[blaze] message: {} {}", m["type"].as_str().unwrap_or("?"), session);
+        }
         match m["type"].as_str() {
             Some("session") => {
                 let appid = m["appid"].as_str().unwrap_or_default().to_string();
@@ -687,8 +690,13 @@ impl Host {
         let limit = Duration::from_secs(self.settings.lock().unwrap().max_minutes.max(5) * 60);
         let live_since = Instant::now();
         let mut game_gone = 0;
+        let mut ticks = 0u32;
         let reason = loop {
             tokio::time::sleep(Duration::from_secs(1)).await;
+            ticks += 1;
+            if debug && ticks % 3 == 0 {
+                eprintln!("[blaze] watching: cancel={} alive={}", cancel.load(Ordering::SeqCst), alive.load(Ordering::SeqCst));
+            }
             if cancel.load(Ordering::SeqCst) {
                 break "ended";
             }
