@@ -2,7 +2,7 @@ name: Deploy docs to GitHub Pages
 on:
   push:
     branches: [main]
-    paths: ['docs/**', 'tools/pages-build.mjs', 'tools/shield-db.mjs', 'tools/blaze-saves.mjs', '.github/workflows/pages.yml']
+    paths: ['docs/**', 'tools/verify-downloads.mjs', 'tools/pages-build.mjs', 'tools/shield-db.mjs', 'tools/blaze-saves.mjs', '.github/workflows/pages.yml']
   schedule:
     - cron: '17 3 * * *' # daily: refresh FastFlare Shield threat data
   workflow_dispatch:
