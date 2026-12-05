@@ -98,6 +98,7 @@
         <pre><code>xattr -cr "$HOME/Downloads/FastFlare Shield.app"</code></pre></li>
       <li><strong>Open FastFlare Shield</strong>Double-click FastFlare Shield to start it, then turn on Web Protection inside the app to block scam sites.</li>
     </ol>
+    <p class="fine"><strong>Good to know:</strong> turning on Web Protection asks for your Mac password, because it runs a small system script to block scam sites for every browser. FastFlare Shield may also ask more than once for access to your Desktop folder, even after you have allowed it; just choose <em>Allow</em> each time. macOS asks again because the app doesn't have an Apple-issued signature yet, so it can't remember your choice.</p>
     <p class="fine">Why the Terminal step: newer versions of macOS (especially macOS Tahoe 26) block apps that don't carry an Apple-issued signature, and FastFlare Shield doesn't have one yet. The command removes the "downloaded from the internet" quarantine mark so macOS Gatekeeper lets FastFlare Shield open. It changes nothing else on your Mac.</p>
   </div>
   <div class="os" data-show="linux" hidden>
