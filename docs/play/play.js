@@ -118,7 +118,8 @@
   function handle(m) {
     if (m.type === 'status' && m.state === 'live') { step('launch', 'done'); step('link', 'on'); }
     if (m.type === 'status' && m.state === 'launching') $('c-msg').textContent = 'Starting ' + session.name + ' on the host\'s PC. Big games can take a minute…';
-    if (m.type === 'signal' && m.data && m.data.type === 'offer') answer(m.data.sdp);
+    if (m.type === 'signal' && m.data && m.data.type === 'ready') offer();
+    if (m.type === 'signal' && m.data && m.data.type === 'answer') pc.setRemoteDescription({ type: 'answer', sdp: m.data.sdp }).catch(function () { finish('Could not set up the connection.'); });
     if (m.type === 'end') finish(REASONS[m.reason] || 'The session ended.');
   }
 
@@ -134,20 +135,20 @@
       v.srcObject = e.streams[0] || new MediaStream([e.track]);
       v.play().catch(function () {});
     };
-    pc.ondatachannel = function (e) {
-      dc = e.channel;
-      dc.onmessage = function (ev) {
-        var m; try { m = JSON.parse(ev.data); } catch (x) { return; }
-        if (m.t === 'p') rtt = Math.round(performance.now() - m.ts);
-        if (m.t === 'bye') finish(REASONS[m.reason] || 'The session ended.');
-      };
+    pc.addTransceiver('video', { direction: 'recvonly' });
+    dc = pc.createDataChannel('input', { ordered: true });
+    dc.onmessage = function (ev) {
+      var m; try { m = JSON.parse(ev.data); } catch (x) { return; }
+      if (m.t === 'p') rtt = Math.round(performance.now() - m.ts);
+      if (m.t === 'bye') finish(REASONS[m.reason] || 'The session ended.');
     };
     pc.onconnectionstatechange = function () { if (pc && pc.connectionState === 'failed') finish('Could not connect to the host. Their network may block direct connections.'); };
     $('video').onloadeddata = showStream;
   }
 
-  function answer(sdp) {
-    pc.setRemoteDescription({ type: 'offer', sdp: sdp }).then(function () { return pc.createAnswer(); }).then(function (a) { return pc.setLocalDescription(a); }).then(function () {
+  // The host is ready: send our offer (video to receive, plus the input channel).
+  function offer() {
+    pc.createOffer().then(function (o) { return pc.setLocalDescription(o); }).then(function () {
       return new Promise(function (res) {
         if (pc.iceGatheringState === 'complete') return res();
         var t = setTimeout(res, 4000);
@@ -156,7 +157,7 @@
     }).then(function () {
       step('launch', 'done'); step('link', 'on');
       $('c-msg').textContent = 'Connecting to the host…';
-      return api('/blaze/signal', { session: session.id, role: 'player', key: session.key, data: { type: 'answer', sdp: pc.localDescription.sdp } });
+      return api('/blaze/signal', { session: session.id, role: 'player', key: session.key, data: { type: 'offer', sdp: pc.localDescription.sdp } });
     }).catch(function () { finish('Could not set up the connection.'); });
   }
 

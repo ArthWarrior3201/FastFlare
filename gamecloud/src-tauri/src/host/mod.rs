@@ -444,6 +444,8 @@ impl Host {
         // Resolve the private ".local" addresses browsers use for players on the same network.
         let mut se = webrtc::api::setting_engine::SettingEngine::default();
         se.set_ice_multicast_dns_mode(webrtc::ice::mdns::MulticastDnsMode::QueryOnly);
+        // This PC answers and starts the encrypted handshake (DTLS client), the most compatible way.
+        let _ = se.set_answering_dtls_role(webrtc::dtls_transport::dtls_role::DTLSRole::Client);
         let api = APIBuilder::new().with_media_engine(m).with_interceptor_registry(registry).with_setting_engine(se).build();
         let config = RTCConfiguration {
             ice_servers: vec![RTCIceServer { urls: vec!["stun:stun.l.google.com:19302".into(), "stun:stun.cloudflare.com:3478".into()], ..Default::default() }],
@@ -461,19 +463,6 @@ impl Host {
             "video".to_owned(),
             "blaze".to_owned(),
         ));
-        let sender = pc.add_track(Arc::clone(&track) as Arc<dyn TrackLocal + Send + Sync>).await.map_err(|e| e.to_string())?;
-        let want_key = Arc::new(AtomicBool::new(true));
-        {
-            let want_key = want_key.clone();
-            tokio::spawn(async move {
-                while let Ok((pkts, _)) = sender.read_rtcp().await {
-                    if pkts.iter().any(|p| p.as_any().downcast_ref::<PictureLossIndication>().is_some()) {
-                        want_key.store(true, Ordering::SeqCst);
-                    }
-                }
-            });
-        }
-        let dc = pc.create_data_channel("input", None).await.map_err(|e| e.to_string())?;
         let alive = Arc::new(AtomicBool::new(true));
         let debug = std::env::var("BLAZE_DEBUG").is_ok();
         if debug {
@@ -498,25 +487,6 @@ impl Host {
         // Window position and focus, shared by the capture and input threads.
         let geo = Arc::new(Mutex::new((window.rect().unwrap_or_default(), false)));
         let (in_tx, in_rx) = std::sync::mpsc::channel::<input::Msg>();
-        {
-            let dc2 = dc.clone();
-            dc.on_message(Box::new(move |msg: DataChannelMessage| {
-                let parsed: Option<input::Msg> = serde_json::from_slice(&msg.data).ok();
-                let dc3 = dc2.clone();
-                let tx = in_tx.clone();
-                Box::pin(async move {
-                    match parsed {
-                        Some(input::Msg::Ping { ts }) => {
-                            let _ = dc3.send_text(json!({ "t": "p", "ts": ts }).to_string()).await;
-                        }
-                        Some(m) => {
-                            let _ = tx.send(m);
-                        }
-                        None => {}
-                    }
-                })
-            }));
-        }
         let input_thread = {
             let geo = geo.clone();
             std::thread::spawn(move || {
@@ -529,22 +499,41 @@ impl Host {
             })
         };
 
-        let offer = pc.create_offer(None).await.map_err(|e| e.to_string())?;
-        let mut gathered = pc.gathering_complete_promise().await;
-        pc.set_local_description(offer).await.map_err(|e| e.to_string())?;
-        let _ = tokio::time::timeout(Duration::from_secs(8), gathered.recv()).await;
-        let local = pc.local_description().await.ok_or("no local description")?;
-        if debug {
-            eprintln!("[blaze] offer candidates:\n{}", local.sdp.lines().filter(|l| l.starts_with("a=candidate")).collect::<Vec<_>>().join("\n"));
+        // The player's browser makes the offer (with its input channel); this PC answers.
+        let channel: Arc<Mutex<Option<Arc<webrtc::data_channel::RTCDataChannel>>>> = Arc::new(Mutex::new(None));
+        {
+            let channel = channel.clone();
+            pc.on_data_channel(Box::new(move |dc: Arc<webrtc::data_channel::RTCDataChannel>| {
+                *channel.lock().unwrap() = Some(dc.clone());
+                let tx = in_tx.clone();
+                let dc2 = dc.clone();
+                Box::pin(async move {
+                    dc2.on_message(Box::new(move |msg: DataChannelMessage| {
+                        let parsed: Option<input::Msg> = serde_json::from_slice(&msg.data).ok();
+                        let dc3 = dc.clone();
+                        let tx = tx.clone();
+                        Box::pin(async move {
+                            match parsed {
+                                Some(input::Msg::Ping { ts }) => {
+                                    let _ = dc3.send_text(json!({ "t": "p", "ts": ts }).to_string()).await;
+                                }
+                                Some(m) => {
+                                    let _ = tx.send(m);
+                                }
+                                None => {}
+                            }
+                        })
+                    }));
+                })
+            }));
         }
-        self.post("/blaze/signal".into(), json!({ "session": session, "role": "host", "hostId": id, "secret": secret, "data": { "type": "offer", "sdp": local.sdp } })).await?;
-
-        let answer = loop {
+        self.post("/blaze/signal".into(), json!({ "session": session, "role": "host", "hostId": id, "secret": secret, "data": { "type": "ready" } })).await?;
+        let offer = loop {
             if cancel.load(Ordering::SeqCst) {
                 return Err("cancelled".into());
             }
             match tokio::time::timeout(Duration::from_millis(500), signals.recv()).await {
-                Ok(Some(v)) if v["type"] == "answer" => break v["sdp"].as_str().unwrap_or_default().to_string(),
+                Ok(Some(v)) if v["type"] == "offer" => break v["sdp"].as_str().unwrap_or_default().to_string(),
                 Ok(None) => return Err("cancelled".into()),
                 _ => {}
             }
@@ -553,9 +542,30 @@ impl Host {
             }
         };
         if debug {
-            eprintln!("[blaze] answer:\n{answer}");
+            eprintln!("[blaze] offer from player:\n{offer}");
         }
-        pc.set_remote_description(RTCSessionDescription::answer(answer).map_err(|e| e.to_string())?).await.map_err(|e| e.to_string())?;
+        pc.set_remote_description(RTCSessionDescription::offer(offer).map_err(|e| e.to_string())?).await.map_err(|e| e.to_string())?;
+        let sender = pc.add_track(Arc::clone(&track) as Arc<dyn TrackLocal + Send + Sync>).await.map_err(|e| e.to_string())?;
+        let want_key = Arc::new(AtomicBool::new(true));
+        {
+            let want_key = want_key.clone();
+            tokio::spawn(async move {
+                while let Ok((pkts, _)) = sender.read_rtcp().await {
+                    if pkts.iter().any(|p| p.as_any().downcast_ref::<PictureLossIndication>().is_some()) {
+                        want_key.store(true, Ordering::SeqCst);
+                    }
+                }
+            });
+        }
+        let answer = pc.create_answer(None).await.map_err(|e| e.to_string())?;
+        let mut gathered = pc.gathering_complete_promise().await;
+        pc.set_local_description(answer).await.map_err(|e| e.to_string())?;
+        let _ = tokio::time::timeout(Duration::from_secs(8), gathered.recv()).await;
+        let local = pc.local_description().await.ok_or("no local description")?;
+        if debug {
+            eprintln!("[blaze] answer candidates:\n{}", local.sdp.lines().filter(|l| l.starts_with("a=candidate")).collect::<Vec<_>>().join("\n"));
+        }
+        self.post("/blaze/signal".into(), json!({ "session": session, "role": "host", "hostId": id, "secret": secret, "data": { "type": "answer", "sdp": local.sdp } })).await?;
         let _ = self.post(format!("/blaze/session/{session}/state"), json!({ "hostId": id, "secret": secret, "state": "live" })).await;
         self.set_status(app, "live", &game.name, "A player is playing.");
 
@@ -655,7 +665,10 @@ impl Host {
                 game_gone = 0;
             }
         };
-        let _ = dc.send_text(json!({ "t": "bye", "reason": reason }).to_string()).await;
+        let dc = channel.lock().unwrap().clone();
+        if let Some(dc) = dc.as_ref() {
+            let _ = dc.send_text(json!({ "t": "bye", "reason": reason }).to_string()).await;
+        }
         stop.store(true, Ordering::SeqCst);
         let _ = capture_thread.join();
         writer.abort();
