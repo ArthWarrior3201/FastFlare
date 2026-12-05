@@ -11,7 +11,7 @@ const page = await (await browser.newContext({ acceptDownloads: true })).newPage
 let failed = 0;
 for (const [html, json, dir] of [['shield.html', 'downloads/shield.json', 'downloads/'], ['blaze.html', 'downloads/blaze/blaze.json', 'downloads/blaze/']]) {
   const manifest = await (await fetch(`${base}/${json}`, { cache: 'no-store' })).json();
-  await page.goto(`${base}/${html}`, { waitUntil: 'networkidle' });
+  await page.goto(`${base}/${html}`, { waitUntil: 'load', timeout: 60000 });
   await page.waitForFunction(() => window.__ffMirror && window.__ffMirror.ready, null, { timeout: 10000 }).catch(() => {});
   console.log(`${html}: CDN has ${await page.evaluate(() => Object.keys((window.__ffMirror || {}).files || {}).length)} current file(s)`);
   for (const f of manifest.files) {
