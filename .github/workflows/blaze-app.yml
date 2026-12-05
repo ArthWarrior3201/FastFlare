@@ -10,6 +10,9 @@ permissions:
 concurrency:
   group: blaze-app
   cancel-in-progress: true
+env:
+  # The bundled Opus source predates CMake 4; let it configure with the old policy level.
+  CMAKE_POLICY_VERSION_MINIMUM: "3.5"
 jobs:
   desktop:
     strategy:
