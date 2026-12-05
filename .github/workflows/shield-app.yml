@@ -127,7 +127,7 @@ jobs:
           cd docs/downloads
           node -e '
             const fs=require("fs"),c=require("crypto");
-            const files=fs.readdirSync(".").filter(f=>f!=="shield.json").map(f=>({file:f,bytes:fs.statSync(f).size,sha256:c.createHash("sha256").update(fs.readFileSync(f)).digest("hex"),crc32:require("zlib").crc32(fs.readFileSync(f))}));
+            const files=fs.readdirSync("../../dl").filter(f=>fs.statSync(f).isFile()).map(f=>({file:f,bytes:fs.statSync(f).size,sha256:c.createHash("sha256").update(fs.readFileSync(f)).digest("hex"),crc32:require("zlib").crc32(fs.readFileSync(f))}));
             fs.writeFileSync("shield.json",JSON.stringify({version:require("../../app/src-tauri/tauri.conf.json").version,built:new Date().toISOString(),files},null,2));
           '
           ls -la
