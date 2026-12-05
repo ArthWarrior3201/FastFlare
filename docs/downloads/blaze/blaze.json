@@ -1,18 +1,18 @@
 {
   "version": "1.0.0",
-  "built": "2026-12-05T14:17:02.799Z",
+  "built": "2026-12-05T14:36:25.452Z",
   "files": [
     {
       "file": "Blaze-Setup.exe",
-      "bytes": 5640163,
-      "sha256": "bd0bacc48490ff2a95cf3d99b837d019f6f7b8ea32db46ca34164a525313fbe3",
-      "crc32": 3590433345
+      "bytes": 5658329,
+      "sha256": "418974ece912390834d20e6182c3b4e54b0cf23797e25ad716b83d514bed191f",
+      "crc32": 4176641049
     },
     {
       "file": "Blaze-mac.app.zip",
-      "bytes": 14493338,
-      "sha256": "f1d58eb0d3d16006709e03aee634d24cc2ce9aa97cd4656baaea96e80ede662a",
-      "crc32": 841805139
+      "bytes": 14497029,
+      "sha256": "7b74ec826770e7a2c87fac8f9f0890e7a60e7c323a9719d95c6955e36d5f222c",
+      "crc32": 127452999
     },
     {
       "file": "Blaze.apk",
@@ -22,27 +22,27 @@
     },
     {
       "file": "Blaze.dmg",
-      "bytes": 14609077,
-      "sha256": "b75cc8beb0ef32310571645f5466e960aee11d1ba48712af25df488bee0d2afb",
-      "crc32": 4004900749
+      "bytes": 14627902,
+      "sha256": "1fa19486f4af840fbf45d62ca17d67a9e49f8e7e5c0eeff16d38eb3231ca263d",
+      "crc32": 4263640925
     },
     {
       "file": "Blaze.ipa",
-      "bytes": 2238049,
-      "sha256": "646b1cd25ee0cde6d883ba7e07250c2db61dd8d98472fa2558128cc505c3e4f9",
-      "crc32": 3511588064
+      "bytes": 2238050,
+      "sha256": "36d6817145b25cd2fcf88b59bc2c266dfcecb69e0ef3b2f55ce2845212287477",
+      "crc32": 1110706483
     },
     {
       "file": "blaze.x86_64.rpm",
-      "bytes": 9385578,
-      "sha256": "42a0540d9240c620e6aac642820e1d67075f4b43dc08d7f2e2058ca92e732222",
-      "crc32": 4125192965
+      "bytes": 9386548,
+      "sha256": "a24eea9b5ea945ea7f8620f185f17a39d1c37cbcbcef970553a2fdd77f637f08",
+      "crc32": 1264517339
     },
     {
       "file": "blaze_amd64.deb",
-      "bytes": 9380454,
-      "sha256": "36d12c33b682e8bf40b2997009f3773b2cefd1576e0b5e04cf1ea41f78cfa6d7",
-      "crc32": 1251608497
+      "bytes": 9381316,
+      "sha256": "d51338c9287f4ec139dee9bccd4ed1cb5c80facfcd92aa78dc9686271d7d3b52",
+      "crc32": 1838851388
     }
   ]
 }
