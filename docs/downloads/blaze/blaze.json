@@ -1,16 +1,16 @@
 {
   "version": "1.0.0",
-  "built": "2026-12-05T10:12:08.892Z",
+  "built": "2026-12-05T10:22:34.351Z",
   "files": [
     {
       "file": "Blaze-Setup.exe",
-      "bytes": 5466157,
-      "sha256": "8b339fa89c441033ed21e04730bdbaa091bb415c62110db9786089b71dc78256"
+      "bytes": 5467454,
+      "sha256": "c1486941085255660ed015d2ebe0999c1ed3e02a63f0dd8790db8de4bce34e02"
     },
     {
       "file": "Blaze-mac.app.zip",
-      "bytes": 13916531,
-      "sha256": "1ee1ecec647fc4453bbcbebfa07a88d0e998eeb73dc9dd7e41a313ec9e4b6173"
+      "bytes": 13931332,
+      "sha256": "5315d87dadb32be560646b7575e26a154badb869e4ac013bd3b603fca273a4b3"
     },
     {
       "file": "Blaze.apk",
@@ -18,29 +18,24 @@
       "sha256": "6069387af1bfc21f18eec38211f8c1484429511535bc76136ebc5f0319d3a562"
     },
     {
-      "file": "Blaze.apk.idsig",
-      "bytes": 202117,
-      "sha256": "50e10832ed11ec5385bd265cc0e3606379b370ea610ebf38973fc00246d48d06"
-    },
-    {
       "file": "Blaze.dmg",
-      "bytes": 14045405,
-      "sha256": "d59ece7f595f7af3c90707706cd40684062289d75252388ab2312c0d91f171da"
+      "bytes": 14060483,
+      "sha256": "fcadd36c668810bcd48883aecb6abc341eea9752b71f5ad4de54224515b248b4"
     },
     {
       "file": "Blaze.ipa",
-      "bytes": 330,
-      "sha256": "e64af2e8d3e8298610e0425ed8098d053ae7fbbbea1de250ba55d4e8f4a56cc5"
+      "bytes": 2236395,
+      "sha256": "0f17e8ec12c458805f4d18ec65b6f1bb009adcb4aa9f451e102309442e589288"
     },
     {
       "file": "blaze.x86_64.rpm",
-      "bytes": 9147203,
-      "sha256": "c8489d9d9a590038e61a84e6cf2c8c55fc8acbd8ea7b7a587c98c73c18a8f555"
+      "bytes": 9147201,
+      "sha256": "1ed143d3bde3aecedd80273ae149b588c8a7708e1eaa8ef5edd90d7777c74b9f"
     },
     {
       "file": "blaze_amd64.deb",
-      "bytes": 9141830,
-      "sha256": "99cd7dc9a33fb9c79760e507d205c84266c3333a644c8fcea619f3b88dce9cd3"
+      "bytes": 9141822,
+      "sha256": "f21ace9b914969a50589252573d8b02aca72b35ff71bc7545c93ac27e94e1673"
     }
   ]
 }
