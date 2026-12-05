@@ -126,7 +126,7 @@ jobs:
           echo "unsigned: $apk"
           BT=$BUILD_TOOLS
           $BT/zipalign -f -p 4 "$apk" aligned.apk
-          $BT/apksigner sign --ks ~/blaze-signing/ks.jks --ks-pass file:$HOME/blaze-signing/pass --out out/Blaze.apk aligned.apk
+          $BT/apksigner sign --ks ~/blaze-signing/ks.jks --ks-pass file:$HOME/blaze-signing/pass --v4-signing-enabled false --out out/Blaze.apk aligned.apk
           $BT/apksigner verify --print-certs out/Blaze.apk | head -3
           ls -la out
       - uses: actions/upload-artifact@v4
@@ -161,11 +161,21 @@ jobs:
           proj=$(ls -d src-tauri/gen/apple/*.xcodeproj | head -1)
           scheme=$(xcodebuild -list -project "$proj" | awk '/Schemes:/{f=1;next} f&&NF{print $1; exit}')
           echo "project $proj scheme $scheme"
+          # Build the Rust side here: Xcode's own build phase expects a running "tauri ios build", which needs signing.
+          (cd src-tauri && cargo build --release --lib --target aarch64-apple-ios --features tauri/custom-protocol)
+          lib=$(ls src-tauri/target/aarch64-apple-ios/release/libblaze_lib.a)
+          mkdir -p src-tauri/gen/apple/Externals/arm64/release
+          cp "$lib" src-tauri/gen/apple/Externals/arm64/release/libapp.a
+          perl -0pi -e 's/shellScript = "(?:[^"\\]|\\.)*xcode-script(?:[^"\\]|\\.)*";/shellScript = "true";/g' "$proj/project.pbxproj"
+          grep -c 'xcode-script' "$proj/project.pbxproj" && { echo "build phase still calls the CLI"; exit 1; } || true
+          set -o pipefail
           xcodebuild -project "$proj" -scheme "$scheme" -configuration release -sdk iphoneos -destination 'generic/platform=iOS' \
             -derivedDataPath build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" ARCHS=arm64 build | tail -40
           app=$(find build -path '*iphoneos/*.app' -maxdepth 6 -type d | head -1)
           echo "app: $app"
+          test -f "$app/Blaze" -o -n "$(find "$app" -maxdepth 1 -type f -perm -u+x)" || { echo "no executable in the app"; exit 1; }
           mkdir -p out Payload && cp -R "$app" Payload/ && zip -qr out/Blaze.ipa Payload && ls -la out
+          test $(stat -f%z out/Blaze.ipa) -gt 1000000 || { echo "ipa too small"; exit 1; }
       - uses: actions/upload-artifact@v4
         with:
           name: blaze-iOS
@@ -189,6 +199,7 @@ jobs:
         run: |
           set -e
           mkdir -p docs/downloads/blaze
+          rm -f dl/*.idsig docs/downloads/blaze/*.idsig
           cp dl/* docs/downloads/blaze/
           cd docs/downloads/blaze
           node -e '
