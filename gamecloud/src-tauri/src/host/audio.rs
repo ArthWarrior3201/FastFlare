@@ -148,6 +148,10 @@ mod source {
         ok_rx.recv_timeout(Duration::from_secs(10)).unwrap_or(false)
     }
 
+    fn on_error<E: std::fmt::Display>(e: E) {
+        eprintln!("[blaze] audio stream error: {e}");
+    }
+
     fn open(tx: Sender<Chunk>) -> Result<cpal::Stream, String> {
         let host = cpal::default_host();
         // Recording from the output device is loopback: what the PC is playing.
@@ -156,30 +160,29 @@ mod source {
         let config: cpal::StreamConfig = sup.config();
         let rate: u32 = config.sample_rate;
         let channels = config.channels as usize;
-        let err = |e: cpal::StreamError| eprintln!("[blaze] audio stream error: {e}");
         let stream = match sup.sample_format() {
             cpal::SampleFormat::F32 => dev.build_input_stream(
-                &config,
+                config.clone(),
                 move |d: &[f32], _: &cpal::InputCallbackInfo| {
                     let _ = tx.send(Chunk { data: d.to_vec(), rate, channels });
                 },
-                err,
+                on_error,
                 None,
             ),
             cpal::SampleFormat::I16 => dev.build_input_stream(
-                &config,
+                config.clone(),
                 move |d: &[i16], _: &cpal::InputCallbackInfo| {
                     let _ = tx.send(Chunk { data: d.iter().map(|&s| s as f32 / 32768.0).collect(), rate, channels });
                 },
-                err,
+                on_error,
                 None,
             ),
             cpal::SampleFormat::I32 => dev.build_input_stream(
-                &config,
+                config.clone(),
                 move |d: &[i32], _: &cpal::InputCallbackInfo| {
                     let _ = tx.send(Chunk { data: d.iter().map(|&s| s as f32 / 2147483648.0).collect(), rate, channels });
                 },
-                err,
+                on_error,
                 None,
             ),
             other => return Err(format!("unsupported sample format {other:?}")),
