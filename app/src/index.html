@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FastFlare Shield</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<aside class="side">
+  <div class="brand">
+    <svg viewBox="0 0 64 64" class="logo" aria-hidden="true"><defs><linearGradient id="g" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#ff4d8d"/><stop offset="1" stop-color="#ff8a3d"/></linearGradient></defs><path d="M32 4 8 13v17c0 15 10 26 24 30 14-4 24-15 24-30V13z" fill="#161b38" stroke="url(#g)" stroke-width="3"/><path fill="url(#g)" d="M32 15c1.4 4.3-.8 6.7-2.9 9.1-2 2.1-3.8 4.3-3.8 7.8 0 4 3 7.3 6.7 7.3s6.7-3.3 6.7-7.3c0-2.7-1.3-4.8-2.8-6.2.1 2.1-.8 3.8-2.1 4.3.5-4.8-.8-9.9-1.8-15z"/></svg>
+    <div><b>FastFlare</b><span>Shield</span></div>
+  </div>
+  <nav>
+    <button data-page="home" class="on"><i>◉</i>Overview</button>
+    <button data-page="scan"><i>⌕</i>Scan</button>
+    <button data-page="web"><i>◎</i>Web Protection</button>
+    <button data-page="vault"><i>▣</i>Quarantine <em id="q-count"></em></button>
+    <button data-page="settings"><i>⚙</i>Settings</button>
+  </nav>
+  <div class="side-foot" id="db-line">Threat data: loading…</div>
+</aside>
+
+<main>
+  <!-- Overview -->
+  <section id="page-home" class="page on">
+    <div class="hero" id="hero">
+      <div class="ring"><div class="ring-in"><span id="hero-icon">✓</span></div></div>
+      <div>
+        <h1 id="hero-title">You're protected</h1>
+        <p id="hero-text">Real-time protection is watching your downloads.</p>
+        <div class="row"><button class="btn" data-quick>Run a Quick Scan</button><button class="btn ghost" data-go="web">Web Protection</button></div>
+      </div>
+    </div>
+    <div class="cards">
+      <div class="card">
+        <div class="card-h"><h3>Real-Time Protection</h3><label class="sw"><input type="checkbox" id="t-realtime"><span></span></label></div>
+        <p>Checks every file that lands in Downloads or on your Desktop, and moves known malware to quarantine before it can run.</p>
+        <p class="stat"><b id="blocked">0</b> threats blocked</p>
+      </div>
+      <div class="card">
+        <div class="card-h"><h3>Web Protection</h3><span class="pill" id="web-pill">Off</span></div>
+        <p>Blocks scam, fraud, phishing and malware websites in every browser and app. No extensions needed.</p>
+        <button class="link" data-go="web">Set up →</button>
+      </div>
+      <div class="card">
+        <div class="card-h"><h3>Last Scan</h3></div>
+        <p id="last-scan">No scans yet.</p>
+        <button class="link" data-go="scan">Scan options →</button>
+      </div>
+      <div class="card">
+        <div class="card-h"><h3>Threat Data</h3></div>
+        <p id="db-card">Loading…</p>
+        <button class="link" id="update-now">Check for updates</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Scan -->
+  <section id="page-scan" class="page">
+    <h2>Scan</h2>
+    <p class="sub">FastFlare Shield reports a file only when it exactly matches known malware. Ordinary programs, installers and scripts are never flagged just for being programs.</p>
+    <div id="scan-choose" class="choices">
+      <button class="choice" data-kind="quick"><b>Quick Scan</b><span>Downloads, Desktop, Documents, temporary files and startup items. Takes a minute or two.</span></button>
+      <button class="choice" data-kind="full"><b>Full Scan</b><span>Everything in your user folder and shared program data.</span></button>
+      <button class="choice" data-kind="custom"><b>Custom Scan</b><span>Choose a folder or drive to check.</span></button>
+    </div>
+    <div id="scan-run" class="panel hidden">
+      <div class="scan-top"><div class="spinner"></div><div><h3 id="scan-title">Scanning…</h3><p class="mono" id="scan-current"></p></div></div>
+      <div class="scan-stats"><div><b id="s-files">0</b><span>files checked</span></div><div><b id="s-threats">0</b><span>threats</span></div><div><b id="s-time">0:00</b><span>elapsed</span></div></div>
+      <button class="btn ghost" id="scan-cancel">Stop Scan</button>
+    </div>
+    <div id="scan-done" class="panel hidden">
+      <h3 id="done-title"></h3>
+      <p id="done-text"></p>
+      <ul class="threats" id="threat-list"></ul>
+      <div class="row"><button class="btn" id="q-all">Quarantine All</button><button class="btn ghost" id="scan-again">Done</button></div>
+    </div>
+  </section>
+
+  <!-- Web protection -->
+  <section id="page-web" class="page">
+    <h2>Web Protection</h2>
+    <p class="sub">Works in every browser and app on this computer, with nothing to install in your browser. Turning these on asks for administrator permission once.</p>
+    <div class="card wide">
+      <div class="card-h"><h3>Scam &amp; Fraud Site Blocking</h3><label class="sw"><input type="checkbox" id="t-scam"><span></span></label></div>
+      <p>Blocks <b id="scam-count">thousands of</b> known scam websites: fake shops, fake giveaways and surveys, investment and crypto scams, fake tech support, and sites built to waste your time and take your money.</p>
+    </div>
+    <div class="card wide">
+      <div class="card-h"><h3>Safe DNS</h3><label class="sw"><input type="checkbox" id="t-dns"><span></span></label></div>
+      <p>Uses Quad9, a free non-profit service that refuses to connect you to websites known for malware and phishing, using threat data from many of the world's security companies. It also keeps your browsing private from your internet provider's lookups.</p>
+    </div>
+    <p class="msg" id="web-msg"></p>
+    <div class="card wide">
+      <h3>Check a Link</h3>
+      <p>Not sure about a link from an email, message or ad? Check it before you open it.</p>
+      <form id="link-form" class="row"><input id="link" placeholder="Paste a link, like shop-deals-example.com" autocomplete="off" spellcheck="false"><button class="btn" type="submit">Check</button></form>
+      <div id="verdict" class="verdict hidden"></div>
+    </div>
+  </section>
+
+  <!-- Quarantine -->
+  <section id="page-vault" class="page">
+    <h2>Quarantine</h2>
+    <p class="sub">Threats moved here are locked so they cannot run. Delete them, or restore a file if you are certain it is safe.</p>
+    <ul class="vault" id="vault"></ul>
+    <p class="empty hidden" id="vault-empty">Nothing in quarantine.</p>
+  </section>
+
+  <!-- Settings -->
+  <section id="page-settings" class="page">
+    <h2>Settings</h2>
+    <div class="card wide">
+      <div class="card-h"><h3>Start With My Computer</h3><label class="sw"><input type="checkbox" id="t-auto"><span></span></label></div>
+      <p>Starts FastFlare Shield quietly in the background when you sign in, so real-time protection is always on.</p>
+    </div>
+    <div class="card wide">
+      <h3>Test Detection</h3>
+      <p>Creates the industry-standard antivirus test file (EICAR) in your Downloads folder. It is completely harmless; every antivirus recognises it. Real-time protection should catch it within a few seconds.</p>
+      <button class="btn ghost" id="test-file">Create Test File</button>
+      <p class="msg" id="test-msg"></p>
+    </div>
+    <div class="card wide">
+      <h3>About</h3>
+      <p>FastFlare Shield 1.0. Threat data comes from the ClamAV signature database and is refreshed daily. Scam sites come from a curated public scam blocklist. Safe DNS is provided by Quad9.</p>
+      <p>FastFlare Shield works alongside Microsoft Defender and other security software.</p>
+      <button class="link" data-open="https://arthwarrior3201.github.io/FastFlare/shield.html">Website →</button>
+    </div>
+  </section>
+</main>
+
+<div class="toast hidden" id="toast"></div>
+<script src="app.js"></script>
+</body>
+</html>
