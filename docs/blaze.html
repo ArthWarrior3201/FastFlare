@@ -94,7 +94,16 @@
     <tr><td>Android 8 or later (play)</td><td><a href="downloads/blaze/Blaze.apk" download>Blaze.apk</a></td><td data-size="Blaze.apk"></td></tr>
     <tr><td>iPhone and iPad, for sideloading (play)</td><td><a href="downloads/blaze/Blaze.ipa" download>Blaze.ipa</a></td><td data-size="Blaze.ipa"></td></tr>
   </table>
-  <p class="fine">On iPhone and iPad, the easiest way is to <a href="play/">play in Safari</a> and choose <em>Share → Add to Home Screen</em>; it works like an app. The .ipa is for sideloading tools such as AltStore or SideStore. On Android, allow installing from your browser when asked. On Windows, if SmartScreen appears, choose <em>More info → Run anyway</em>; on a Mac, right-click the app and choose <em>Open</em> the first time.</p>
+  <p class="fine">On iPhone and iPad, the easiest way is to <a href="play/">play in Safari</a> and choose <em>Share → Add to Home Screen</em>; it works like an app. The .ipa is for sideloading tools such as AltStore or SideStore. On Android, allow installing from your browser when asked. On Windows, if SmartScreen appears, choose <em>More info → Run anyway</em>.</p>
+  <h3 id="mac">Installing on a Mac</h3>
+  <ol class="steps">
+      <li><strong>Disk image (Blaze.dmg)</strong>Double-click <code>Blaze.dmg</code> once it has downloaded, then drag the Blaze icon into <em>Applications</em>. Open the <em>Terminal</em> app and run:
+        <pre><code>xattr -cr "/Applications/Blaze.app"</code></pre></li>
+      <li><strong>App only (Blaze-mac.app.zip)</strong>Double-click <code>Blaze-mac.app.zip</code> in your Downloads folder to unzip it first; you'll get <code>Blaze.app</code>. Then run this in <em>Terminal</em>:
+        <pre><code>xattr -cr "$HOME/Downloads/Blaze.app"</code></pre></li>
+      <li><strong>Open Blaze</strong>Double-click Blaze to start it.</li>
+    </ol>
+    <p class="fine">Why the Terminal step: newer versions of macOS (especially macOS Tahoe 26) block apps that don't carry an Apple-issued signature, and Blaze doesn't have one yet. The command removes the "downloaded from the internet" quarantine mark so macOS Gatekeeper lets Blaze open. It changes nothing else on your Mac.</p>
 
   <h2>Hosting Your Games</h2>
   <ol class="steps">
