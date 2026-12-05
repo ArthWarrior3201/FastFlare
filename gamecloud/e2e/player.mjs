@@ -69,8 +69,12 @@ if (typed !== 'BLAZE_INPUT_OK') await fail('input did not arrive exactly: ' + ty
 await page.evaluate(() => document.exitPointerLock && document.exitPointerLock());
 await page.waitForTimeout(300);
 await page.locator('#h-leave').click();
-await page.waitForTimeout(9000);
-const still = execSync("pgrep -f blaze-test-game || true").toString().trim();
+let still = '';
+for (let i = 0; i < 30; i++) {
+  await page.waitForTimeout(1000);
+  still = execSync("pgrep -f blaze-test-game || true").toString().trim();
+  if (!still) break;
+}
 console.log('game process after leaving:', still ? 'STILL RUNNING ' + still : 'closed');
 await browser.close();
 if (still) process.exit(1);

@@ -487,13 +487,23 @@ impl Host {
         // Window position and focus, shared by the capture and input threads.
         let geo = Arc::new(Mutex::new((window.rect().unwrap_or_default(), false)));
         let (in_tx, in_rx) = std::sync::mpsc::channel::<input::Msg>();
+        let input_stop = Arc::new(AtomicBool::new(false));
         let input_thread = {
             let geo = geo.clone();
+            let input_stop = input_stop.clone();
             std::thread::spawn(move || {
                 let Ok(mut inj) = input::Injector::new() else { return };
-                while let Ok(m) = in_rx.recv() {
-                    let (r, focused) = *geo.lock().unwrap();
-                    inj.apply(&m, focused, r);
+                // The data channel keeps a sender alive until it is torn down, so check a stop flag
+                // instead of waiting for the channel to close.
+                while !input_stop.load(Ordering::SeqCst) {
+                    match in_rx.recv_timeout(Duration::from_millis(200)) {
+                        Ok(m) => {
+                            let (r, focused) = *geo.lock().unwrap();
+                            inj.apply(&m, focused, r);
+                        }
+                        Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+                        Err(_) => break,
+                    }
                 }
                 inj.release_all();
             })
@@ -705,13 +715,24 @@ impl Host {
         if let Some(dc) = dc.as_ref() {
             let _ = dc.send_text(json!({ "t": "bye", "reason": reason }).to_string()).await;
         }
+        if debug {
+            eprintln!("[blaze] session ending: {reason}");
+        }
         stop.store(true, Ordering::SeqCst);
-        let _ = capture_thread.join();
+        input_stop.store(true, Ordering::SeqCst);
+        drop(in_tx);
+        let _ = tauri::async_runtime::spawn_blocking(move || {
+            let _ = capture_thread.join();
+            let _ = input_thread.join();
+        })
+        .await;
         writer.abort();
-        let _ = pc.close().await;
+        let _ = tokio::time::timeout(Duration::from_secs(5), pc.close()).await;
         drop(dc);
         drop(pc);
-        let _ = input_thread.join();
+        if debug {
+            eprintln!("[blaze] stream torn down");
+        }
         Err(reason.to_string())
     }
 }
