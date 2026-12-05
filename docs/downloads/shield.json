@@ -1,0 +1,31 @@
+{
+  "version": "1.0.0",
+  "built": "2026-12-05T05:25:44.209Z",
+  "files": [
+    {
+      "file": "FastFlare-Shield-Setup.exe",
+      "bytes": 3171064,
+      "sha256": "5e9f3ad18834de4b32c836035df5cff351aee0b1939521338f9b288b82645892"
+    },
+    {
+      "file": "FastFlare-Shield-mac.app.zip",
+      "bytes": 7505922,
+      "sha256": "64a3f792081db794f63627ab73654e1af8518bbd824306ec358f87ef4725f8cd"
+    },
+    {
+      "file": "FastFlare-Shield.dmg",
+      "bytes": 7712475,
+      "sha256": "9545f5dd86e8dffa6193fd237289253f3ac10cb8d9d024acf6c75556fb7b7232"
+    },
+    {
+      "file": "fastflare-shield.x86_64.rpm",
+      "bytes": 5296873,
+      "sha256": "9dba6b35ff9d48595c7d42bca03a4c9951fdb9f3e96170e05224b8165f09379d"
+    },
+    {
+      "file": "fastflare-shield_amd64.deb",
+      "bytes": 5290844,
+      "sha256": "8595b9f47e090bb62a4a13777e960b5e00eace1a2aea00f75afe315ef2a12618"
+    }
+  ]
+}
