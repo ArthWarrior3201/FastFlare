@@ -122,8 +122,13 @@
     if (m.type === 'end') finish(REASONS[m.reason] || 'The session ended.');
   }
 
+  var DEBUG = /[?&]debug=1/.test(location.search);
   function startPeer() {
     pc = new RTCPeerConnection({ iceServers: ICE });
+    if (DEBUG) {
+      pc.oniceconnectionstatechange = function () { console.log('[blaze] ICE ' + pc.iceConnectionState); };
+      pc.onicecandidate = function (e) { console.log('[blaze] local candidate ' + (e.candidate ? e.candidate.candidate : 'done')); };
+    }
     pc.ontrack = function (e) {
       var v = $('video');
       v.srcObject = e.streams[0] || new MediaStream([e.track]);

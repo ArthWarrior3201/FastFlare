@@ -6,7 +6,7 @@ import { execSync } from 'node:child_process';
 const base = 'http://127.0.0.1:8787';
 const browser = await chromium.launch({ executablePath: '/usr/bin/google-chrome', headless: true, args: ['--autoplay-policy=no-user-gesture-required', '--disable-features=WebRtcHideLocalIpsWithMdns'] });
 const page = await (await browser.newContext({ viewport: { width: 1280, height: 720 } })).newPage();
-page.on('console', (m) => { if (m.type() === 'error') console.log('page error:', m.text()); });
+page.on('console', (m) => { if (m.type() === 'error' || m.text().startsWith('[blaze]')) console.log('page:', m.text()); });
 const fail = async (msg) => {
   console.log('FAIL:', msg);
   await page.screenshot({ path: 'fail.png' }).catch(() => {});
@@ -15,7 +15,7 @@ const fail = async (msg) => {
   process.exit(1);
 };
 
-await page.goto(`${base}/play/index.html?api=${encodeURIComponent(base)}`);
+await page.goto(`${base}/play/index.html?debug=1&api=${encodeURIComponent(base)}`);
 const card = page.locator('.game', { hasText: 'Spacewar' }).first();
 await card.waitFor({ timeout: 30000 }).catch(() => fail('the hosted game is not listed'));
 console.log('listed:', (await card.innerText()).replace(/\s+/g, ' '));

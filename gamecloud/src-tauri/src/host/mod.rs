@@ -475,9 +475,19 @@ impl Host {
         }
         let dc = pc.create_data_channel("input", None).await.map_err(|e| e.to_string())?;
         let alive = Arc::new(AtomicBool::new(true));
+        let debug = std::env::var("BLAZE_DEBUG").is_ok();
+        if debug {
+            pc.on_ice_connection_state_change(Box::new(move |s| {
+                eprintln!("[blaze] ICE state: {s}");
+                Box::pin(async {})
+            }));
+        }
         {
             let alive = alive.clone();
             pc.on_peer_connection_state_change(Box::new(move |s: RTCPeerConnectionState| {
+                if debug {
+                    eprintln!("[blaze] peer state: {s}");
+                }
                 if matches!(s, RTCPeerConnectionState::Failed | RTCPeerConnectionState::Closed) {
                     alive.store(false, Ordering::SeqCst);
                 }
@@ -524,6 +534,9 @@ impl Host {
         pc.set_local_description(offer).await.map_err(|e| e.to_string())?;
         let _ = tokio::time::timeout(Duration::from_secs(8), gathered.recv()).await;
         let local = pc.local_description().await.ok_or("no local description")?;
+        if debug {
+            eprintln!("[blaze] offer candidates:\n{}", local.sdp.lines().filter(|l| l.starts_with("a=candidate")).collect::<Vec<_>>().join("\n"));
+        }
         self.post("/blaze/signal".into(), json!({ "session": session, "role": "host", "hostId": id, "secret": secret, "data": { "type": "offer", "sdp": local.sdp } })).await?;
 
         let answer = loop {
@@ -539,6 +552,9 @@ impl Host {
                 return Err("player_did_not_answer".into());
             }
         };
+        if debug {
+            eprintln!("[blaze] answer:\n{answer}");
+        }
         pc.set_remote_description(RTCSessionDescription::answer(answer).map_err(|e| e.to_string())?).await.map_err(|e| e.to_string())?;
         let _ = self.post(format!("/blaze/session/{session}/state"), json!({ "hostId": id, "secret": secret, "state": "live" })).await;
         self.set_status(app, "live", &game.name, "A player is playing.");

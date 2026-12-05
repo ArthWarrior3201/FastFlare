@@ -34,6 +34,7 @@ sleep 2
 openbox >/dev/null 2>&1 &
 sleep 1
 export BLAZE_API=http://127.0.0.1:8787
+export BLAZE_DEBUG=1
 export BLAZE_TEST_LAUNCH="$LIB/steamapps/common/BlazeTest/blaze-test-game -geometry 100x30 -fa Monospace -fs 14 -bg '#101030' -fg white"
 dbus-launch blaze > /tmp/host.log 2>&1 &
 for i in $(seq 1 60); do curl -s localhost:8787/blaze/available | grep -q '"480"' && break; sleep 1; done
