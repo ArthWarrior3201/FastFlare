@@ -1,8 +1,8 @@
 //! Captures only the game's window and encodes it as H.264.
+//! Windows and macOS use xcap; Linux talks to X11 directly (no PipeWire needed).
 use openh264::encoder::{BitRate, Encoder, EncoderConfig, FrameRate, IntraFramePeriod, UsageType};
 use openh264::formats::YUVBuffer;
 use openh264::OpenH264API;
-use xcap::Window;
 
 pub const MAX_W: u32 = 1280;
 pub const MAX_H: u32 = 720;
@@ -15,23 +15,117 @@ pub struct Rect {
     pub h: u32,
 }
 
-pub fn rect(w: &Window) -> Option<Rect> {
-    Some(Rect { x: w.x().ok()?, y: w.y().ok()?, w: w.width().ok()?, h: w.height().ok()? })
+/// One captured frame: 4 bytes per pixel, RGBA or BGRA.
+pub struct Frame {
+    pub data: Vec<u8>,
+    pub w: u32,
+    pub h: u32,
+    pub bgra: bool,
 }
 
-/// The game's largest visible window, among windows owned by the game's processes.
-pub fn find_window(pids: &[u32]) -> Option<Window> {
-    let all = Window::all().ok()?;
-    all.into_iter()
-        .filter(|w| w.pid().map(|p| pids.contains(&p)).unwrap_or(false))
-        .filter(|w| !w.is_minimized().unwrap_or(true))
-        .filter(|w| w.width().unwrap_or(0) >= 320 && w.height().unwrap_or(0) >= 200)
-        .max_by_key(|w| w.width().unwrap_or(0) as u64 * w.height().unwrap_or(0) as u64)
+#[cfg(not(target_os = "linux"))]
+mod imp {
+    use super::{Frame, Rect};
+    use xcap::Window;
+
+    pub struct Win(Window);
+
+    pub fn find_window(pids: &[u32]) -> Option<Win> {
+        let all = Window::all().ok()?;
+        all.into_iter()
+            .filter(|w| w.pid().map(|p| pids.contains(&p)).unwrap_or(false))
+            .filter(|w| !w.is_minimized().unwrap_or(true))
+            .filter(|w| w.width().unwrap_or(0) >= 320 && w.height().unwrap_or(0) >= 200)
+            .max_by_key(|w| w.width().unwrap_or(0) as u64 * w.height().unwrap_or(0) as u64)
+            .map(Win)
+    }
+
+    impl Win {
+        pub fn rect(&self) -> Option<Rect> {
+            Some(Rect { x: self.0.x().ok()?, y: self.0.y().ok()?, w: self.0.width().ok()?, h: self.0.height().ok()? })
+        }
+        pub fn focused(&self) -> bool {
+            self.0.is_focused().unwrap_or(false)
+        }
+        pub fn grab(&self) -> Option<Frame> {
+            let img = self.0.capture_image().ok()?;
+            let (w, h) = (img.width(), img.height());
+            Some(Frame { data: img.into_raw(), w, h, bgra: false })
+        }
+    }
 }
 
-pub fn is_focused(w: &Window) -> bool {
-    w.is_focused().unwrap_or(false)
+#[cfg(target_os = "linux")]
+mod imp {
+    use super::{Frame, Rect};
+    use x11rb::connection::Connection;
+    use x11rb::protocol::xproto::{AtomEnum, ConnectionExt, ImageFormat, Window};
+    use x11rb::rust_connection::RustConnection;
+
+    pub struct Win {
+        conn: RustConnection,
+        root: Window,
+        win: Window,
+        active: u32,
+    }
+
+    fn atom(c: &RustConnection, name: &[u8]) -> Option<u32> {
+        Some(c.intern_atom(false, name).ok()?.reply().ok()?.atom)
+    }
+
+    fn prop32(c: &RustConnection, w: Window, a: u32, ty: AtomEnum) -> Vec<u32> {
+        c.get_property(false, w, a, ty, 0, u32::MAX / 4)
+            .ok()
+            .and_then(|r| r.reply().ok())
+            .and_then(|r| r.value32().map(|v| v.collect()))
+            .unwrap_or_default()
+    }
+
+    fn rect_of(c: &RustConnection, root: Window, w: Window) -> Option<Rect> {
+        let g = c.get_geometry(w).ok()?.reply().ok()?;
+        let t = c.translate_coordinates(w, root, 0, 0).ok()?.reply().ok()?;
+        Some(Rect { x: t.dst_x as i32, y: t.dst_y as i32, w: g.width as u32, h: g.height as u32 })
+    }
+
+    pub fn find_window(pids: &[u32]) -> Option<Win> {
+        let (conn, screen) = x11rb::connect(None).ok()?;
+        let root = conn.setup().roots[screen].root;
+        let pid_atom = atom(&conn, b"_NET_WM_PID")?;
+        let list_atom = atom(&conn, b"_NET_CLIENT_LIST")?;
+        let active = atom(&conn, b"_NET_ACTIVE_WINDOW")?;
+        let mut wins = prop32(&conn, root, list_atom, AtomEnum::WINDOW);
+        if wins.is_empty() {
+            wins = conn.query_tree(root).ok()?.reply().ok()?.children;
+        }
+        let best = wins
+            .into_iter()
+            .filter(|w| prop32(&conn, *w, pid_atom, AtomEnum::CARDINAL).first().map(|p| pids.contains(p)).unwrap_or(false))
+            .filter_map(|w| rect_of(&conn, root, w).map(|r| (w, r)))
+            .filter(|(_, r)| r.w >= 320 && r.h >= 200)
+            .max_by_key(|(_, r)| r.w as u64 * r.h as u64)?;
+        Some(Win { conn, root, win: best.0, active })
+    }
+
+    impl Win {
+        pub fn rect(&self) -> Option<Rect> {
+            rect_of(&self.conn, self.root, self.win)
+        }
+        pub fn focused(&self) -> bool {
+            prop32(&self.conn, self.root, self.active, AtomEnum::WINDOW).first() == Some(&self.win)
+        }
+        pub fn grab(&self) -> Option<Frame> {
+            let g = self.conn.get_geometry(self.win).ok()?.reply().ok()?;
+            let img = self.conn.get_image(ImageFormat::Z_PIXMAP, self.win, 0, 0, g.width, g.height, !0).ok()?.reply().ok()?;
+            let (w, h) = (g.width as u32, g.height as u32);
+            if img.data.len() < (w * h * 4) as usize {
+                return None;
+            }
+            Some(Frame { data: img.data, w, h, bgra: true })
+        }
+    }
 }
+
+pub use imp::{find_window, Win};
 
 /// Output size: the window scaled down to fit 1280x720, both sides even (H.264 needs that).
 pub fn out_size(w: u32, h: u32) -> (u32, u32) {
@@ -41,9 +135,11 @@ pub fn out_size(w: u32, h: u32) -> (u32, u32) {
     (ow, oh)
 }
 
-/// RGBA (any size) to I420 at (ow, oh), scaling with simple 2x2 sampling in one pass.
-pub fn rgba_to_i420(src: &[u8], sw: u32, sh: u32, ow: u32, oh: u32) -> Vec<u8> {
-    let (sw, sh, ow, oh) = (sw as usize, sh as usize, ow as usize, oh as usize);
+/// RGBA/BGRA (any size) to I420 at (ow, oh), scaling by sampling, in one pass.
+pub fn to_i420(f: &Frame, ow: u32, oh: u32) -> Vec<u8> {
+    let (sw, sh, ow, oh) = (f.w as usize, f.h as usize, ow as usize, oh as usize);
+    let (ri, bi) = if f.bgra { (2, 0) } else { (0, 2) };
+    let src = &f.data;
     let mut out = vec![0u8; ow * oh * 3 / 2];
     let (y_plane, uv) = out.split_at_mut(ow * oh);
     let (u_plane, v_plane) = uv.split_at_mut(ow * oh / 4);
@@ -54,14 +150,14 @@ pub fn rgba_to_i420(src: &[u8], sw: u32, sh: u32, ow: u32, oh: u32) -> Vec<u8> {
         let yrow = &mut y_plane[y * ow..(y + 1) * ow];
         for x in 0..ow {
             let i = xmap[x] * 4;
-            let (r, g, b) = (row[i] as i32, row[i + 1] as i32, row[i + 2] as i32);
+            let (r, g, b) = (row[i + ri] as i32, row[i + 1] as i32, row[i + bi] as i32);
             yrow[x] = (((66 * r + 129 * g + 25 * b + 128) >> 8) + 16).clamp(0, 255) as u8;
         }
         if y % 2 == 0 {
             let cw = ow / 2;
             for cx in 0..cw {
                 let i = xmap[cx * 2] * 4;
-                let (r, g, b) = (row[i] as i32, row[i + 1] as i32, row[i + 2] as i32);
+                let (r, g, b) = (row[i + ri] as i32, row[i + 1] as i32, row[i + bi] as i32);
                 u_plane[(y / 2) * cw + cx] = (((-38 * r - 74 * g + 112 * b + 128) >> 8) + 128).clamp(0, 255) as u8;
                 v_plane[(y / 2) * cw + cx] = (((112 * r - 94 * g - 18 * b + 128) >> 8) + 128).clamp(0, 255) as u8;
             }

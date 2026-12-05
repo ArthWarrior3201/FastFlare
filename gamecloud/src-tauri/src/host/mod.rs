@@ -30,7 +30,12 @@ use webrtc::rtp_transceiver::rtp_codec::RTCRtpCodecCapability;
 use webrtc::track::track_local::track_local_static_sample::TrackLocalStaticSample;
 use webrtc::track::track_local::TrackLocal;
 
-pub const API: &str = "https://129-225-87-247.sslip.io";
+pub const DEFAULT_API: &str = "https://129-225-87-247.sslip.io";
+
+/// The Blaze service address (BLAZE_API overrides it, for testing).
+pub fn api() -> String {
+    std::env::var("BLAZE_API").unwrap_or_else(|_| DEFAULT_API.to_string())
+}
 const FPS: f32 = 30.0;
 
 #[derive(Serialize, Deserialize, Clone)]
@@ -81,7 +86,7 @@ fn now() -> u64 {
 }
 
 fn http_post(path: &str, body: &Value) -> Result<Value, String> {
-    let r = ureq::post(&format!("{API}{path}")).timeout(Duration::from_secs(15)).send_json(body.clone());
+    let r = ureq::post(&format!("{}{path}", api())).timeout(Duration::from_secs(15)).send_json(body.clone());
     match r {
         Ok(res) => res.into_json::<Value>().map_err(|e| e.to_string()),
         Err(ureq::Error::Status(code, res)) => Err(res.into_json::<Value>().ok().and_then(|v| v["error"].as_str().map(String::from)).unwrap_or(format!("HTTP {code}"))),
@@ -249,7 +254,7 @@ impl Host {
                     let s = h.settings.lock().unwrap();
                     (s.host_id.clone(), s.host_secret.clone())
                 };
-                let url = format!("{API}/blaze/host/poll?hostId={id}&secret={secret}");
+                let url = format!("{}/blaze/host/poll?hostId={id}&secret={secret}", api());
                 let res = ureq::get(&url).timeout(Duration::from_secs(40)).call();
                 let msgs = match res {
                     Ok(r) => r.into_json::<Value>().ok().and_then(|v| v["messages"].as_array().cloned()).unwrap_or_default(),
@@ -402,7 +407,15 @@ impl Host {
     async fn stream(self: Arc<Self>, app: &AppHandle, session: &str, game: &steam::Game, signals: &mut tokio::sync::mpsc::UnboundedReceiver<Value>, cancel: Arc<AtomicBool>) -> Result<(), String> {
         let (id, secret) = self.creds();
         // Launch through Steam and wait for the game's window.
-        let _ = open::that_detached(format!("steam://rungameid/{}", game.appid));
+        match std::env::var("BLAZE_TEST_LAUNCH") {
+            // Testing without Steam: run a program from the game's folder instead.
+            Ok(cmd) if !cmd.is_empty() => {
+                let _ = std::process::Command::new("sh").arg("-c").arg(cmd).spawn();
+            }
+            _ => {
+                let _ = open::that_detached(format!("steam://rungameid/{}", game.appid));
+            }
+        }
         let mut sys = sysinfo::System::new();
         let started = Instant::now();
         let window = loop {
@@ -470,7 +483,7 @@ impl Host {
         }
 
         // Window position and focus, shared by the capture and input threads.
-        let geo = Arc::new(Mutex::new((capture::rect(&window).unwrap_or_default(), false)));
+        let geo = Arc::new(Mutex::new((window.rect().unwrap_or_default(), false)));
         let (in_tx, in_rx) = std::sync::mpsc::channel::<input::Msg>();
         {
             let dc2 = dc.clone();
@@ -540,12 +553,12 @@ impl Host {
                 let frame = Duration::from_secs_f32(1.0 / FPS);
                 while !stop.load(Ordering::SeqCst) {
                     let t0 = Instant::now();
-                    match window.capture_image() {
-                        Ok(img) => {
+                    match window.grab() {
+                        Some(img) => {
                             misses = 0;
-                            let (sw, sh) = (img.width(), img.height());
-                            if let Some(r) = capture::rect(&window) {
-                                *geo.lock().unwrap() = (r, capture::is_focused(&window));
+                            let (sw, sh) = (img.w, img.h);
+                            if let Some(r) = window.rect() {
+                                *geo.lock().unwrap() = (r, window.focused());
                             }
                             let (ow, oh) = capture::out_size(sw, sh);
                             if enc.as_ref().map(|e| (e.w, e.h)) != Some((ow, oh)) {
@@ -556,7 +569,7 @@ impl Host {
                                 if want_key.swap(false, Ordering::SeqCst) {
                                     e.keyframe();
                                 }
-                                let yuv = capture::rgba_to_i420(img.as_raw(), sw, sh, ow, oh);
+                                let yuv = capture::to_i420(&img, ow, oh);
                                 if let Ok(data) = e.encode(yuv) {
                                     if !data.is_empty() && frame_tx.try_send(data).is_err() {
                                         want_key.store(true, Ordering::SeqCst); // a frame was dropped
@@ -564,7 +577,7 @@ impl Host {
                                 }
                             }
                         }
-                        Err(_) => {
+                        None => {
                             misses += 1;
                             if misses % 30 == 0 {
                                 // The game may have replaced its window (launcher, then game).

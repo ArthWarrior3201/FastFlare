@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Blaze · Play Any Game, Instantly</title>
+<meta name="description" content="Blaze streams games from gaming PCs around the world to any screen. Search a game, press Play, and go. Volunteer your PC to share your games when you're not using it.">
+<link rel="icon" type="image/svg+xml" href="play/blaze.svg">
+<link rel="stylesheet" href="assets/style.css">
+<style>
+  .bz-hero { display: grid; grid-template-columns: 1.2fr .8fr; gap: 40px; align-items: center; padding: 20px 0 10px; }
+  .bz-hero img.mark { width: 100%; max-width: 320px; justify-self: center; filter: drop-shadow(0 30px 60px rgba(255,90,60,.35)); }
+  .bz-hero h1 { font-size: clamp(38px, 6vw, 62px); line-height: 1.02; letter-spacing: -.035em; margin: 0 0 16px; }
+  .bz-hero h1 em { font-style: normal; background: linear-gradient(100deg, #ffd23f, #ff7a2f 45%, #ff3d6e); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .bz-cta { display: flex; gap: 12px; flex-wrap: wrap; margin: 22px 0 10px; }
+  .bz-cta .btn { font-size: 17px; padding: 14px 24px; }
+  .fine { color: var(--muted); font-size: 14px; }
+  .flow { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; margin: 18px 0; }
+  .flow div { border: 1px solid var(--line); border-radius: 18px; padding: 20px; background: linear-gradient(180deg, var(--panel2), var(--panel)); }
+  .flow b { display: block; font-size: 18px; margin-bottom: 6px; }
+  .flow span { color: var(--muted); font-size: 15px; }
+  .flow .n { display: inline-grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; margin-bottom: 10px; font-weight: 800; color: #1d0a05; background: linear-gradient(100deg, #ffd23f, #ff7a2f 45%, #ff3d6e); }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+  .two > div { border: 1px solid var(--line); border-radius: 18px; padding: 22px 24px; background: var(--panel); }
+  .two h3 { margin-top: 0; }
+  .two ul { margin: 0; padding-left: 20px; color: var(--muted); } .two li { margin: 7px 0; } .two li b { color: var(--text); }
+  .dl td:last-child { text-align: right; white-space: nowrap; }
+  @media (max-width: 760px) { .bz-hero, .two { grid-template-columns: 1fr; } .bz-hero img.mark { max-width: 180px; order: -1; } }
+</style>
+</head>
+<body>
+<header class="nav">
+  <a class="brand" href="index.html">Fast<span>Flare</span></a>
+  <nav>
+    <a href="quickstart.html">Quick Start</a>
+    <a href="captcha.html">Bot Protection</a>
+    <a href="shield.html">Shield</a>
+    <a href="blaze.html" aria-current="page">Blaze</a>
+    <a href="cdn.html">CDN</a>
+    <a href="envtime.html">Time Server (NTP)</a>
+    <a href="https://github.com/ArthWarrior3201/FastFlare">GitHub</a>
+  </nav>
+</header>
+<main>
+  <section class="bz-hero">
+    <div>
+      <h1>Play any game. <em>Instantly.</em></h1>
+      <p class="lead">Blaze streams games from gaming PCs around the world to your screen. Search for a game, press Play, and you're in, on a laptop, a phone or a tablet. No downloads, no account, no waiting for installs.</p>
+      <div class="bz-cta">
+        <a class="btn" href="play/">Play in Your Browser</a>
+        <a class="btn ghost" id="dl-main" href="#downloads">Download Blaze</a>
+      </div>
+      <p class="fine">Free. Works with keyboard and mouse, controllers and touch screens.</p>
+    </div>
+    <img class="mark" src="play/blaze.svg" alt="">
+  </section>
+
+  <h2>How It Works</h2>
+  <div class="flow">
+    <div><span class="n">1</span><b>Pick any game</b><span>Search the whole Steam catalogue. Games that a host has ready are marked so you can jump straight in.</span></div>
+    <div><span class="n">2</span><b>Blaze finds a host</b><span>A volunteer's gaming PC that has the game starts it for you, and the picture streams straight to you over a direct connection.</span></div>
+    <div><span class="n">3</span><b>Play your way</b><span>Keyboard and mouse, any controller, or on-screen touch controls on phones and tablets.</span></div>
+  </div>
+
+  <div class="two">
+    <div>
+      <h3>For Players</h3>
+      <ul>
+        <li><b>Any device.</b> Windows, Mac, Linux, Android, iPhone and iPad, or simply a web browser.</li>
+        <li><b>No account.</b> Every session is a one-off: pick a game and play.</li>
+        <li><b>Clear availability.</b> If nobody is hosting a game right now, Blaze tells you straight away.</li>
+        <li><b>Nothing to install for games.</b> The host's PC does the heavy lifting.</li>
+      </ul>
+    </div>
+    <div>
+      <h3>For Hosts</h3>
+      <ul>
+        <li><b>Share what you choose.</b> Pick exactly which of your Steam games players may play.</li>
+        <li><b>Only the game is shared.</b> Players see the game's window and control the game, never your desktop, files or other apps.</li>
+        <li><b>Your saves are safe.</b> Blaze copies your saves before every session and restores them afterwards, so your progress is never overwritten.</li>
+        <li><b>Stop any time.</b> Press <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>B</kbd> or use the tray icon to end a session instantly.</li>
+      </ul>
+    </div>
+  </div>
+
+  <h2 id="downloads">Download</h2>
+  <table class="dl">
+    <tr><th>Device</th><th>File</th><th></th></tr>
+    <tr><td>Windows 10 and 11 (play and host)</td><td><a href="downloads/blaze/Blaze-Setup.exe" download>Blaze-Setup.exe</a></td><td data-size="Blaze-Setup.exe"></td></tr>
+    <tr><td>Mac, macOS 11 or later (play and host)</td><td><a href="downloads/blaze/Blaze.dmg" download>Blaze.dmg</a></td><td data-size="Blaze.dmg"></td></tr>
+    <tr><td>Mac app only</td><td><a href="downloads/blaze/Blaze-mac.app.zip" download>Blaze-mac.app.zip</a></td><td data-size="Blaze-mac.app.zip"></td></tr>
+    <tr><td>Ubuntu, Debian, Mint (play and host)</td><td><a href="downloads/blaze/blaze_amd64.deb" download>blaze_amd64.deb</a></td><td data-size="blaze_amd64.deb"></td></tr>
+    <tr><td>Fedora, RHEL, openSUSE (play and host)</td><td><a href="downloads/blaze/blaze.x86_64.rpm" download>blaze.x86_64.rpm</a></td><td data-size="blaze.x86_64.rpm"></td></tr>
+    <tr><td>Android 8 or later (play)</td><td><a href="downloads/blaze/Blaze.apk" download>Blaze.apk</a></td><td data-size="Blaze.apk"></td></tr>
+    <tr><td>iPhone and iPad, for sideloading (play)</td><td><a href="downloads/blaze/Blaze.ipa" download>Blaze.ipa</a></td><td data-size="Blaze.ipa"></td></tr>
+  </table>
+  <p class="fine">On iPhone and iPad, the easiest way is to <a href="play/">play in Safari</a> and choose <em>Share → Add to Home Screen</em>; it works like an app. The .ipa is for sideloading tools such as AltStore or SideStore. On Android, allow installing from your browser when asked. On Windows, if SmartScreen appears, choose <em>More info → Run anyway</em>; on a Mac, right-click the app and choose <em>Open</em> the first time.</p>
+
+  <h2>Hosting Your Games</h2>
+  <ol class="steps">
+    <li><strong>Install Blaze and open the Host tab</strong>Blaze lists the games installed through Steam on your PC.</li>
+    <li><strong>Choose games and turn hosting on</strong>Tick the games you are happy to share. While hosting is on, your PC appears to players looking for those games.</li>
+    <li><strong>That's it</strong>When a player picks one of your games, Blaze starts it, streams it, and closes it when they leave, then puts your saves back exactly as they were.</li>
+  </ol>
+  <p class="fine">For the best picture, set games to windowed or borderless mode. A good upload connection (10 Mbps or more) gives players a smooth stream. Linux hosts need an X11 session; Mac hosts need to allow Blaze under Screen Recording and Accessibility.</p>
+
+  <h2>Questions</h2>
+  <h3>Is Blaze free?</h3>
+  <p>Yes, for players and hosts. Hosts volunteer their spare gaming time.</p>
+  <h3>Is my progress saved when I play?</h3>
+  <p>No. Every session is a one-off with no account, so progress is not kept between sessions. The host's own progress is always restored when you leave.</p>
+  <h3>What does "No host found" mean?</h3>
+  <p>Nobody who has that game is hosting right now, or they are all busy. Try again later or pick another game.</p>
+  <h3>Can a player do anything else on my PC?</h3>
+  <p>Players only see the game's window and their input only reaches the game while it is in front. The mouse is held inside the game, and system shortcuts such as the Windows key, Alt+Tab, Alt+F4 and the Steam overlay are blocked. You can end a session at any moment.</p>
+  <h3>Which games can I host?</h3>
+  <p>Games installed through Steam. Only share games you own, and check that a game's terms allow streaming it to other people.</p>
+</main>
+<footer>FastFlare</footer>
+<script>
+(function () {
+  var ua = navigator.userAgent, plat = navigator.platform || '';
+  var map = /Android/.test(ua) ? ['Blaze.apk', 'Download for Android'] : /iPhone|iPad/.test(ua) ? null : /Mac/.test(plat) ? ['Blaze.dmg', 'Download for Mac'] : /Linux/.test(plat) ? ['blaze_amd64.deb', 'Download for Linux'] : ['Blaze-Setup.exe', 'Download for Windows'];
+  var b = document.getElementById('dl-main');
+  if (map) { b.href = 'downloads/blaze/' + map[0]; b.textContent = map[1]; b.setAttribute('download', ''); }
+  else { b.href = 'play/'; b.textContent = 'Play in Safari'; }
+  fetch('downloads/blaze/blaze.json', { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) {
+    if (!j) return;
+    j.files.forEach(function (f) { var td = document.querySelector('[data-size="' + f.file + '"]'); if (td) td.textContent = (f.bytes / 1048576).toFixed(1) + ' MB'; });
+  }).catch(function () {});
+})();
+</script>
+</body>
+</html>

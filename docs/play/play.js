@@ -1,6 +1,6 @@
 (function () {
   'use strict';
-  var API = 'https://129-225-87-247.sslip.io';
+  var API = (new URLSearchParams(location.search).get('api') || 'https://129-225-87-247.sslip.io').replace(/\/$/, '');
   var ICE = [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] }];
   var T = window.__TAURI__;
   var $ = function (id) { return document.getElementById(id); };
