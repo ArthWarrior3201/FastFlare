@@ -380,7 +380,7 @@ export function createCdn({ config, log = () => {}, fetchImpl = fetch, verifyHum
       return send(res, 200, {
         bundle: b.id,
         created: b.created,
-        files: b.files.map((f) => ({ name: f.name, size: f.size, type: f.type, tier: f.tier, created: f.created })),
+        files: b.files.map((f) => ({ name: f.name, size: f.size, type: f.type, crc32: f.crc32, tier: f.tier, created: f.created })),
       }, CORS);
     }
 

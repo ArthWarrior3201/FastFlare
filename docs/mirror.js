@@ -1,4 +1,4 @@
-// Download links: serve from the FastFlare CDN when it has the exact current file (same name and size),
+// Download links: serve from the FastFlare CDN when it has the exact current file (same name, size and checksum),
 // otherwise from this site's own downloads folder. Used on the GitHub Pages site.
 (function () {
   'use strict';
@@ -24,7 +24,8 @@
       [r[1], r[2]].forEach(function (man) {
         ((man && man.files) || []).forEach(function (f) {
           var c = cdn[f.file];
-          if (c && c.size === f.bytes) {
+          // Same name, size and checksum: the CDN copy is exactly this build.
+          if (c && c.size === f.bytes && typeof c.crc32 === 'number' && typeof f.crc32 === 'number' && (c.crc32 >>> 0) === (f.crc32 >>> 0)) {
             state.files[f.file] = m.base + '/cdn/' + m.bundle + '/' + c.name.split('/').map(encodeURIComponent).join('/') + '?key=' + encodeURIComponent(m.key) + '&download=1';
           }
         });

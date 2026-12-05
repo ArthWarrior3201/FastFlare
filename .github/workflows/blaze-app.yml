@@ -207,7 +207,7 @@ jobs:
           cd docs/downloads/blaze
           node -e '
             const fs=require("fs"),c=require("crypto");
-            const files=fs.readdirSync(".").filter(f=>f!=="blaze.json").map(f=>({file:f,bytes:fs.statSync(f).size,sha256:c.createHash("sha256").update(fs.readFileSync(f)).digest("hex")}));
+            const files=fs.readdirSync(".").filter(f=>f!=="blaze.json").map(f=>({file:f,bytes:fs.statSync(f).size,sha256:c.createHash("sha256").update(fs.readFileSync(f)).digest("hex"),crc32:require("zlib").crc32(fs.readFileSync(f))}));
             fs.writeFileSync("blaze.json",JSON.stringify({version:require("../../../gamecloud/src-tauri/tauri.conf.json").version,built:new Date().toISOString(),files},null,2));
           '
           ls -la

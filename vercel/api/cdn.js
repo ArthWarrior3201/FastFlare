@@ -279,7 +279,7 @@ export default async function handler(req) {
     return json(meta.status === 403 || meta.status === 404 ? meta.status : 502, { error: j.error || 'origin_error' });
   }
   const m = await meta.json();
-  if (q.get('list') === '1') return json(200, { bundle: m.bundle, files: m.files.map((f) => ({ name: f.name, size: f.size, type: f.type })) });
+  if (q.get('list') === '1') return json(200, { bundle: m.bundle, files: m.files.map((f) => ({ name: f.name, size: f.size, type: f.type, crc32: f.crc32 })) });
 
   let selected;
   if (name) selected = m.files.filter((f) => f.name === name);
