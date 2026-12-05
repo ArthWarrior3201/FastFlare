@@ -20,6 +20,13 @@ const MIME = {
   '.png': 'image/png',
   '.ico': 'image/x-icon',
   '.txt': 'text/plain; charset=utf-8',
+  '.mjs': 'text/javascript; charset=utf-8',
+  '.exe': 'application/vnd.microsoft.portable-executable',
+  '.dmg': 'application/x-apple-diskimage',
+  '.deb': 'application/vnd.debian.binary-package',
+  '.rpm': 'application/x-rpm',
+  '.zip': 'application/zip',
+  '.gz': 'application/gzip',
 };
 
 export async function createApp(overrides = {}) {
@@ -69,10 +76,47 @@ export async function createApp(overrides = {}) {
     } catch {
       if (!path.extname(target)) target += '.html';
     }
-    if (!fs.existsSync(target)) throw httpError(404, 'not_found');
+    let stat;
+    try {
+      stat = fs.statSync(target);
+    } catch {
+      throw httpError(404, 'not_found');
+    }
+    if (!stat.isFile()) throw httpError(404, 'not_found');
     const type = MIME[path.extname(target)] || 'application/octet-stream';
-    res.writeHead(200, { 'Content-Type': type, 'Cache-Control': 'public, max-age=300', ...CORS });
-    fs.createReadStream(target).pipe(res);
+    // Downloads get an exact length, a file name and resume support, so browsers can tell a
+    // finished download from a broken one and pick up where they left off.
+    const isDownload = rel.startsWith('/downloads/');
+    const headers = {
+      'Content-Type': type,
+      'Cache-Control': isDownload ? 'public, max-age=600' : 'public, max-age=300',
+      'Accept-Ranges': 'bytes',
+      'Last-Modified': stat.mtime.toUTCString(),
+      ...CORS,
+    };
+    if (isDownload) headers['Content-Disposition'] = `attachment; filename="${path.basename(target).replace(/"/g, '')}"`;
+    let start = 0;
+    let end = stat.size - 1;
+    let status = 200;
+    const m = String(req.headers.range || '').match(/^bytes=(\d*)-(\d*)$/);
+    if (m && stat.size > 0 && (m[1] || m[2])) {
+      if (m[1]) {
+        start = Number(m[1]);
+        end = m[2] ? Math.min(Number(m[2]), stat.size - 1) : stat.size - 1;
+      } else start = Math.max(0, stat.size - Number(m[2]));
+      if (start > end || start >= stat.size) {
+        res.writeHead(416, { ...headers, 'Content-Range': `bytes */${stat.size}` });
+        return res.end();
+      }
+      status = 206;
+      headers['Content-Range'] = `bytes ${start}-${end}/${stat.size}`;
+    }
+    headers['Content-Length'] = stat.size === 0 ? 0 : end - start + 1;
+    res.writeHead(status, headers);
+    if (req.method === 'HEAD' || stat.size === 0) return res.end();
+    const stream = fs.createReadStream(target, { start, end });
+    stream.on('error', () => res.destroy());
+    stream.pipe(res);
   }
 
   async function timeHandler(req, res, url) {

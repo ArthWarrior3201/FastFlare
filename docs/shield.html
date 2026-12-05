@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Shield · FastFlare</title>
+<meta name="description" content="FastFlare Shield: antivirus that only flags real threats, plus scam and fraud website blocking in every browser. Free for Windows, Mac and Linux.">
+<link rel="icon" type="image/svg+xml" href="assets/favicon.svg">
+<link rel="stylesheet" href="assets/style.css">
+<style>
+  .hero-dl { display: flex; gap: 14px; flex-wrap: wrap; align-items: center; margin: 22px 0 8px; }
+  .hero-dl .btn { font-size: 17px; padding: 14px 26px; }
+  .fine { color: var(--muted); font-size: 14px; }
+  .dl-table td:last-child { text-align: right; white-space: nowrap; }
+  .feat { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); margin: 18px 0; }
+  .feat div { border: 1px solid var(--line); border-radius: 16px; padding: 18px 20px; background: linear-gradient(180deg, var(--panel2), var(--panel)); }
+  .feat b { display: block; font-size: 17px; margin-bottom: 6px; }
+  .feat span { color: var(--muted); font-size: 14px; }
+  .checker { border: 1px solid var(--line); border-radius: 16px; padding: 22px; background: linear-gradient(180deg, var(--panel2), var(--panel)); margin: 16px 0; }
+  .checker form { display: flex; gap: 10px; flex-wrap: wrap; }
+  .checker input { flex: 1; min-width: 240px; box-sizing: border-box; }
+  .verdict { margin-top: 16px; border-radius: 14px; padding: 14px 18px; border: 1px solid var(--line); }
+  .verdict h4 { margin: 0 0 4px; font-size: 17px; }
+  .verdict ul { margin: 6px 0 0; padding-left: 18px; color: var(--muted); }
+  .v-safe { border-color: rgba(44,207,138,.45); } .v-safe h4 { color: var(--ok); }
+  .v-suspicious { border-color: rgba(245,185,66,.45); } .v-suspicious h4 { color: #f5b942; }
+  .v-bad { border-color: rgba(255,93,108,.5); } .v-bad h4 { color: var(--bad); }
+  .tabs-os { display: flex; gap: 8px; flex-wrap: wrap; margin: 14px 0 6px; }
+  .tabs-os button[aria-selected=true] { background: linear-gradient(90deg, var(--flare), var(--flare2)); color: #1a0d05; border-color: transparent; }
+  .os[hidden] { display: none; }
+</style>
+</head>
+<body>
+<header class="nav">
+  <a class="brand" href="index.html">Fast<span>Flare</span></a>
+  <nav>
+    <a href="quickstart.html">Quick Start</a>
+    <a href="captcha.html">Bot Protection</a>
+    <a href="shield.html" aria-current="page">Shield</a>
+    <a href="cdn.html">CDN</a>
+    <a href="envtime.html">Time Server (NTP)</a>
+    <a href="https://github.com/ArthWarrior3201/FastFlare">GitHub</a>
+  </nav>
+</header>
+<main>
+  <h1>FastFlare <em>Shield</em></h1>
+  <p class="lead">Antivirus that only raises the alarm for real threats, plus protection from scam, fraud and phishing websites in every browser. No browser extensions. Free for Windows, Mac and Linux.</p>
+  <div class="hero-dl">
+    <a class="btn" id="dl-main" href="downloads/FastFlare-Shield-Setup.exe" download>Download for Windows</a>
+    <a class="btn ghost" href="#downloads">Other systems</a>
+  </div>
+  <p class="fine" id="dl-note">Version <span id="ver">1.0</span> · Works alongside Microsoft Defender and other security software.</p>
+
+  <div class="feat">
+    <div><b>No False Alarms</b><span>A file is reported only when it exactly matches known malware. Your own programs, installers and scripts are never flagged just for being programs.</span></div>
+    <div><b>Real-Time Download Protection</b><span>Every new file in Downloads or on your Desktop is checked the moment it finishes, and known malware is locked away before it can run.</span></div>
+    <div><b>Scam &amp; Fraud Site Blocking</b><span>Fake shops, fake giveaways, investment scams, fake tech support and time-wasting scam pages are blocked in every browser and app.</span></div>
+    <div><b>Safe DNS</b><span>One switch routes your lookups through Quad9, which refuses to connect you to websites known for malware and phishing.</span></div>
+    <div><b>Link Checker</b><span>Paste a link from an email or message and know whether it is safe before you click.</span></div>
+    <div><b>Updated Daily</b><span>Threat data refreshes automatically in the background. No subscription and no account.</span></div>
+  </div>
+
+  <h2>Check a Link</h2>
+  <div class="checker">
+    <form id="lc"><input id="lc-url" placeholder="Paste a link, like amazing-deals-example.shop" autocomplete="off" spellcheck="false"><button class="btn" type="submit">Check</button></form>
+    <div id="lc-out"></div>
+  </div>
+
+  <h2 id="downloads">Downloads</h2>
+  <table class="dl-table">
+    <tr><th>System</th><th>File</th><th></th></tr>
+    <tr><td>Windows 10 and 11</td><td><a href="downloads/FastFlare-Shield-Setup.exe" download>FastFlare-Shield-Setup.exe</a></td><td data-size="FastFlare-Shield-Setup.exe"></td></tr>
+    <tr><td>macOS 10.15 or later (Intel and Apple silicon)</td><td><a href="downloads/FastFlare-Shield.dmg" download>FastFlare-Shield.dmg</a></td><td data-size="FastFlare-Shield.dmg"></td></tr>
+    <tr><td>macOS app only</td><td><a href="downloads/FastFlare-Shield-mac.app.zip" download>FastFlare-Shield-mac.app.zip</a></td><td data-size="FastFlare-Shield-mac.app.zip"></td></tr>
+    <tr><td>Ubuntu, Debian, Mint</td><td><a href="downloads/fastflare-shield_amd64.deb" download>fastflare-shield_amd64.deb</a></td><td data-size="fastflare-shield_amd64.deb"></td></tr>
+    <tr><td>Fedora, RHEL, openSUSE</td><td><a href="downloads/fastflare-shield.x86_64.rpm" download>fastflare-shield.x86_64.rpm</a></td><td data-size="fastflare-shield.x86_64.rpm"></td></tr>
+  </table>
+
+  <h2>Install</h2>
+  <div class="tabs-os" role="tablist">
+    <button class="btn ghost" role="tab" data-os="win" aria-selected="true">Windows</button>
+    <button class="btn ghost" role="tab" data-os="mac" aria-selected="false">Mac</button>
+    <button class="btn ghost" role="tab" data-os="linux" aria-selected="false">Linux</button>
+  </div>
+  <div class="os" data-show="win">
+    <ol class="steps">
+      <li><strong>Run the installer</strong>Open <code>FastFlare-Shield-Setup.exe</code> from your downloads. No administrator rights are needed.</li>
+      <li><strong>If Windows shows "Windows protected your PC"</strong>FastFlare Shield is new and not yet signed with a paid certificate, so SmartScreen does not recognise it. Click <em>More info</em>, then <em>Run anyway</em>.</li>
+      <li><strong>Done</strong>Shield starts and downloads the latest threat data. Turn on Web Protection inside the app to block scam sites.</li>
+    </ol>
+  </div>
+  <div class="os" data-show="mac" hidden>
+    <ol class="steps">
+      <li><strong>Open the disk image</strong>Open <code>FastFlare-Shield.dmg</code> and drag FastFlare Shield into <em>Applications</em>.</li>
+      <li><strong>First launch</strong>Right-click (or Control-click) FastFlare Shield in Applications and choose <em>Open</em>, then <em>Open</em> again. If macOS still refuses, go to <em>System Settings → Privacy &amp; Security</em> and click <em>Open Anyway</em>.</li>
+      <li><strong>Done</strong>Turn on Web Protection inside the app to block scam sites.</li>
+    </ol>
+  </div>
+  <div class="os" data-show="linux" hidden>
+    <ol class="steps">
+      <li><strong>Install</strong>Ubuntu or Debian: <code>sudo apt install ./fastflare-shield_amd64.deb</code>. Fedora: <code>sudo dnf install ./fastflare-shield.x86_64.rpm</code>.</li>
+      <li><strong>Open</strong>Find FastFlare Shield in your applications menu.</li>
+    </ol>
+  </div>
+  <p class="fine">If your browser says a download "couldn't be completed" or was blocked, open your downloads list (<kbd>Ctrl</kbd> + <kbd>J</kbd>) and choose <em>Keep</em>. Browsers are cautious with new programs. Some other antivirus products also block new programs on sight; allow the file in that product if needed.</p>
+
+  <h2>How Detection Works</h2>
+  <p>Most false alarms come from guesswork: a scanner sees an unfamiliar program or script and assumes the worst. FastFlare Shield does not guess. It compares each file's fingerprint with hundreds of thousands of confirmed malware samples from the ClamAV signature database, the open database used across the security industry, refreshed every day. Entries for "potentially unwanted" software and anything ClamAV itself lists as a false positive are left out.</p>
+  <p>The trade-off is honest: brand-new malware that has never been seen before is not caught by fingerprints. Keep Microsoft Defender (or your system's built-in protection) turned on. FastFlare Shield adds a second, quiet layer and blocks scam websites that antivirus programs usually miss.</p>
+
+  <h2>Questions</h2>
+  <h3>Is it free?</h3>
+  <p>Yes. No account, no subscription and no ads.</p>
+  <h3>Does it send my files anywhere?</h3>
+  <p>No. Files are checked on your computer. The app only downloads threat data, and the link checker asks two public security services about the website name you entered.</p>
+  <h3>Why does web protection ask for administrator permission?</h3>
+  <p>Blocking a site in every browser means changing system settings: the computer's list of blocked site names, and optionally its DNS server. You are asked once each time you switch a setting on or off.</p>
+  <h3>How do I uninstall it?</h3>
+  <p>Switch Web Protection off in the app first, then uninstall it like any other app.</p>
+</main>
+<footer>FastFlare</footer>
+<script>
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var DATA = 'https://arthwarrior3201.github.io/FastFlare/shield';
+  var ua = navigator.userAgent, plat = navigator.platform || '';
+  var os = /Android|iPhone|iPad/.test(ua) ? 'mobile' : /Mac/.test(plat) || /Mac OS X/.test(ua) ? 'mac' : /Linux/.test(plat) ? 'linux' : 'win';
+  var main = $('dl-main');
+  if (os === 'mac') { main.href = 'downloads/FastFlare-Shield.dmg'; main.textContent = 'Download for Mac'; }
+  if (os === 'linux') { main.href = /Fedora|Red Hat|SUSE/i.test(ua) ? 'downloads/fastflare-shield.x86_64.rpm' : 'downloads/fastflare-shield_amd64.deb'; main.textContent = 'Download for Linux'; }
+  if (os === 'mobile') { main.removeAttribute('download'); main.href = '#downloads'; main.textContent = 'Available for computers'; $('dl-note').textContent = 'FastFlare Shield runs on Windows, Mac and Linux computers.'; }
+
+  var size = function (b) { return b < 1048576 ? (b / 1024).toFixed(0) + ' KB' : (b / 1048576).toFixed(1) + ' MB'; };
+  fetch('downloads/shield.json', { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) {
+    if (!j) return;
+    $('ver').textContent = j.version;
+    j.files.forEach(function (f) { var td = document.querySelector('[data-size="' + f.file + '"]'); if (td) td.textContent = size(f.bytes); });
+  }).catch(function () {});
+
+  document.querySelectorAll('[data-os]').forEach(function (b) {
+    b.onclick = function () {
+      document.querySelectorAll('[data-os]').forEach(function (x) { x.setAttribute('aria-selected', x === b ? 'true' : 'false'); });
+      document.querySelectorAll('.os').forEach(function (d) { d.hidden = d.dataset.show !== b.dataset.os; });
+    };
+  });
+  var tab = document.querySelector('[data-os=' + (os === 'mobile' ? 'win' : os) + ']'); if (tab) tab.click();
+
+  // Link checker: the public scam list plus Cloudflare's security resolver.
+  var scam = null;
+  function scamList() {
+    if (scam) return Promise.resolve(scam);
+    return fetch(DATA + '/scam-domains.txt').then(function (r) { return r.text(); }).then(function (t) { scam = new Set(t.split('\n').filter(Boolean)); return scam; }).catch(function () { return new Set(); });
+  }
+  function listed(host, set) { var h = host; for (;;) { if (set.has(h)) return true; var i = h.indexOf('.'); if (i < 0 || h.indexOf('.', i + 1) < 0) return false; h = h.slice(i + 1); } }
+  function doh(base, name) {
+    return fetch(base + '?name=' + encodeURIComponent(name) + '&type=A', { headers: { accept: 'application/dns-json' } }).then(function (r) { return r.json(); }).catch(function () { return null; });
+  }
+  $('lc').onsubmit = function (e) {
+    e.preventDefault();
+    var raw = $('lc-url').value.trim(); if (!raw) return;
+    var out = $('lc-out'); out.innerHTML = '<p class="fine">Checking…</p>';
+    var u; try { u = new URL(/:\/\//.test(raw) ? raw : 'https://' + raw); } catch (x) { out.innerHTML = '<p class="fine">That does not look like a web address.</p>'; return; }
+    var host = u.hostname.replace(/\.$/, '').toLowerCase();
+    Promise.all([scamList(), doh('https://security.cloudflare-dns.com/dns-query', host), doh('https://cloudflare-dns.com/dns-query', host)]).then(function (r) {
+      var reasons = [], v = 'safe';
+      if (listed(host, r[0])) { v = 'bad'; reasons.push('Listed as a scam or fraud website.'); }
+      var sec = r[1], open = r[2];
+      if (sec && (sec.Answer || []).some(function (a) { return a.data === '0.0.0.0' || a.data === '::'; })) { v = 'bad'; reasons.push("Cloudflare's security service blocks this site for malware or phishing."); }
+      if (v === 'safe' && open && open.Status === 3) { v = 'suspicious'; reasons.push('This site does not exist (the address may be mistyped).'); }
+      if (v === 'safe' && /^\d+\.\d+\.\d+\.\d+$/.test(host)) { v = 'suspicious'; reasons.push('The link uses a bare IP address instead of a name, which scam links often do.'); }
+      if (v === 'safe' && /(^|\.)xn--/.test(host)) { v = 'suspicious'; reasons.push('The name uses look-alike international characters. Check it is the site you expect.'); }
+      if (v === 'safe' && u.username) { v = 'suspicious'; reasons.push('The link hides its real destination behind an @ sign.'); }
+      if (!reasons.length) reasons.push('Not on any threat or scam list we check.');
+      out.innerHTML = '<div class="verdict v-' + v + '"><h4></h4><code></code><ul></ul></div>';
+      out.querySelector('h4').textContent = v === 'bad' ? 'Do not open this link' : v === 'suspicious' ? 'Be careful' : 'Looks safe';
+      out.querySelector('code').textContent = host;
+      reasons.forEach(function (t) { var li = document.createElement('li'); li.textContent = t; out.querySelector('ul').appendChild(li); });
+    });
+  };
+})();
+</script>
+</body>
+</html>
