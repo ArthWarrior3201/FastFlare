@@ -2,7 +2,9 @@ name: Deploy docs to GitHub Pages
 on:
   push:
     branches: [main]
-    paths: ['docs/**', 'tools/pages-build.mjs', '.github/workflows/pages.yml']
+    paths: ['docs/**', 'tools/pages-build.mjs', 'tools/shield-db.mjs', '.github/workflows/pages.yml']
+  schedule:
+    - cron: '17 3 * * *' # daily: refresh FastFlare Shield threat data
   workflow_dispatch:
 permissions:
   contents: read
@@ -24,6 +26,33 @@ jobs:
         with:
           node-version: 22
       - run: node tools/pages-build.mjs
+
+      # FastFlare Shield threat data, published at /shield/ on the site.
+      - uses: actions/cache@v4
+        with:
+          path: cvd
+          key: clamav-${{ github.run_id }}
+          restore-keys: clamav-
+      - name: Download ClamAV signatures
+        run: |
+          sudo apt-get update -qq && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq clamav-freshclam
+          sudo systemctl stop clamav-freshclam || true
+          mkdir -p cvd && sudo cp -n cvd/* /var/lib/clamav/ 2>/dev/null || true
+          sudo chown -R clamav:clamav /var/lib/clamav
+          for i in 1 2 3; do sudo freshclam --stdout && break; echo "retrying"; sleep 20; done
+          cp /var/lib/clamav/main.c?d /var/lib/clamav/daily.c?d cvd/
+          ls -la cvd
+      - name: Download scam domain list
+        run: |
+          set -e
+          curl -fsSL "https://api.github.com/repos/jarelllama/Scam-Blocklist/git/trees/main?recursive=1" -o tree.json
+          path=$(node -e "const t=require('./tree.json').tree.map(x=>x.path).filter(p=>/light/i.test(p)&&/\.txt$/.test(p));console.log(t.find(p=>/wildcard_domains/.test(p))||t.find(p=>/domains/.test(p))||'')")
+          echo "light list: ${path:-not found}"
+          test -n "$path"
+          curl -fsSL "https://raw.githubusercontent.com/jarelllama/Scam-Blocklist/main/$path" -o scam.txt
+          lines=$(wc -l < scam.txt); echo "$lines domains"
+          test "$lines" -gt 1000 && test "$lines" -lt 80000
+      - run: node tools/shield-db.mjs cvd _site/shield scam.txt
       - uses: actions/upload-pages-artifact@v3
         with:
           path: _site
