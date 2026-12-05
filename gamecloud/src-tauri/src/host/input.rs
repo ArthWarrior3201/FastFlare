@@ -27,12 +27,29 @@ pub enum Msg {
     Other,
 }
 
+/// Physical keys: (KeyboardEvent.code, Windows virtual key, macOS key code, X11 keysym).
+/// Sending the real key (not a character) means Shift and other modifiers work as on a keyboard,
+/// and games that read raw keys see what they expect.
+const KEYS: &[(&str, u32, u32, u32)] = &[
+    ("KeyA", 0x41, 0x00, 0x61), ("KeyB", 0x42, 0x0B, 0x62), ("KeyC", 0x43, 0x08, 0x63), ("KeyD", 0x44, 0x02, 0x64),
+    ("KeyE", 0x45, 0x0E, 0x65), ("KeyF", 0x46, 0x03, 0x66), ("KeyG", 0x47, 0x05, 0x67), ("KeyH", 0x48, 0x04, 0x68),
+    ("KeyI", 0x49, 0x22, 0x69), ("KeyJ", 0x4A, 0x26, 0x6A), ("KeyK", 0x4B, 0x28, 0x6B), ("KeyL", 0x4C, 0x25, 0x6C),
+    ("KeyM", 0x4D, 0x2E, 0x6D), ("KeyN", 0x4E, 0x2D, 0x6E), ("KeyO", 0x4F, 0x1F, 0x6F), ("KeyP", 0x50, 0x23, 0x70),
+    ("KeyQ", 0x51, 0x0C, 0x71), ("KeyR", 0x52, 0x0F, 0x72), ("KeyS", 0x53, 0x01, 0x73), ("KeyT", 0x54, 0x11, 0x74),
+    ("KeyU", 0x55, 0x20, 0x75), ("KeyV", 0x56, 0x09, 0x76), ("KeyW", 0x57, 0x0D, 0x77), ("KeyX", 0x58, 0x07, 0x78),
+    ("KeyY", 0x59, 0x10, 0x79), ("KeyZ", 0x5A, 0x06, 0x7A),
+    ("Digit0", 0x30, 0x1D, 0x30), ("Digit1", 0x31, 0x12, 0x31), ("Digit2", 0x32, 0x13, 0x32), ("Digit3", 0x33, 0x14, 0x33),
+    ("Digit4", 0x34, 0x15, 0x34), ("Digit5", 0x35, 0x17, 0x35), ("Digit6", 0x36, 0x16, 0x36), ("Digit7", 0x37, 0x1A, 0x37),
+    ("Digit8", 0x38, 0x1C, 0x38), ("Digit9", 0x39, 0x19, 0x39),
+    ("Minus", 0xBD, 0x1B, 0x2D), ("Equal", 0xBB, 0x18, 0x3D), ("BracketLeft", 0xDB, 0x21, 0x5B), ("BracketRight", 0xDD, 0x1E, 0x5D),
+    ("Backslash", 0xDC, 0x2A, 0x5C), ("Semicolon", 0xBA, 0x29, 0x3B), ("Quote", 0xDE, 0x27, 0x27), ("Comma", 0xBC, 0x2B, 0x2C),
+    ("Period", 0xBE, 0x2F, 0x2E), ("Slash", 0xBF, 0x2C, 0x2F), ("Backquote", 0xC0, 0x32, 0x60),
+];
+
 fn key_for(code: &str) -> Option<Key> {
-    if let Some(c) = code.strip_prefix("Key") {
-        return c.chars().next().map(|ch| Key::Unicode(ch.to_ascii_lowercase()));
-    }
-    if let Some(d) = code.strip_prefix("Digit") {
-        return d.chars().next().map(Key::Unicode);
+    if let Some(&(_, win, mac, x11)) = KEYS.iter().find(|k| k.0 == code) {
+        let raw = if cfg!(windows) { win } else if cfg!(target_os = "macos") { mac } else { x11 };
+        return Some(Key::Other(raw));
     }
     if let Some(n) = code.strip_prefix('F').and_then(|n| n.parse::<u8>().ok()) {
         return match n {
@@ -60,17 +77,6 @@ fn key_for(code: &str) -> Option<Key> {
         "ControlLeft" | "ControlRight" => Key::Control,
         "AltLeft" | "AltRight" => Key::Alt,
         "CapsLock" => Key::CapsLock,
-        "Minus" => Key::Unicode('-'),
-        "Equal" => Key::Unicode('='),
-        "BracketLeft" => Key::Unicode('['),
-        "BracketRight" => Key::Unicode(']'),
-        "Backslash" => Key::Unicode('\\'),
-        "Semicolon" => Key::Unicode(';'),
-        "Quote" => Key::Unicode('\''),
-        "Comma" => Key::Unicode(','),
-        "Period" => Key::Unicode('.'),
-        "Slash" => Key::Unicode('/'),
-        "Backquote" => Key::Unicode('`'),
         _ => return None,
     })
 }

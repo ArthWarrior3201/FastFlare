@@ -38,7 +38,7 @@ console.log('video playing at', size.join('x'));
 // Type into the game through the stream.
 await page.mouse.click(640, 360);
 await page.waitForTimeout(800);
-await page.keyboard.type('echo BLAZE_INPUT_OK', { delay: 40 });
+await page.keyboard.type('echo BLAZE_INPUT_OK > /tmp/blaze-input.txt', { delay: 40 });
 await page.keyboard.press('Enter');
 await page.waitForTimeout(2500);
 await page.screenshot({ path: 'stream.png' });
@@ -50,7 +50,13 @@ console.log('stats:', decoded);
 execSync('import -window root host.png');
 console.log('HOSTSHOT ' + fs.readFileSync('host.png').toString('base64'));
 
-// Leave: the host should close the game.
+const typed = fs.existsSync('/tmp/blaze-input.txt') ? fs.readFileSync('/tmp/blaze-input.txt', 'utf8').trim() : '(no file)';
+console.log('typed into the game:', JSON.stringify(typed));
+if (typed !== 'BLAZE_INPUT_OK') await fail('input did not arrive exactly: ' + typed);
+
+// Leave (free the mouse first, like a player pressing Esc): the host should close the game.
+await page.evaluate(() => document.exitPointerLock && document.exitPointerLock());
+await page.waitForTimeout(300);
 await page.locator('#h-leave').click();
 await page.waitForTimeout(9000);
 const still = execSync("pgrep -f blaze-test-game || true").toString().trim();
