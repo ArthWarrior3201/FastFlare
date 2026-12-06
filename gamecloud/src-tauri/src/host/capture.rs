@@ -1,11 +1,11 @@
 //! Captures only the game's window and encodes it as H.264.
 //! Windows and macOS use xcap; Linux talks to X11 directly (no PipeWire needed).
-use openh264::encoder::{BitRate, Encoder, EncoderConfig, FrameRate, IntraFramePeriod, UsageType};
+use openh264::encoder::{BitRate, Complexity, Encoder, EncoderConfig, FrameRate, IntraFramePeriod, RateControlMode, UsageType};
 use openh264::formats::YUVBuffer;
 use openh264::OpenH264API;
 
-pub const MAX_W: u32 = 1280;
-pub const MAX_H: u32 = 720;
+/// Resolutions a player can ask for (height in pixels).
+pub const HEIGHTS: &[u32] = &[360, 480, 720, 1080, 1440, 2160];
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Rect {
@@ -374,6 +374,21 @@ mod tests {
     }
 
     #[test]
+    fn sizes_and_colour_conversion() {
+        assert_eq!(out_size(1920, 1080, 720), (1280, 720));
+        assert_eq!(out_size(1280, 720, 2160), (1280, 720)); // never scaled up
+        assert_eq!(out_size(1080, 2340, 1080), (498, 1080));
+        // Every output row and chroma row gets written (odd sizes, many threads).
+        for (ow, oh) in [(1280u32, 720u32), (854, 480), (18, 22), (640, 362)] {
+            let f = Frame { data: vec![255; 300 * 200 * 4], w: 300, h: 200, bgra: false };
+            let out = to_i420(&f, ow, oh);
+            assert_eq!(out.len() as u32, ow * oh * 3 / 2);
+            assert!(out[..(ow * oh) as usize].iter().all(|&y| y == 235), "luma {ow}x{oh}");
+            assert!(out[(ow * oh) as usize..].iter().all(|&c| c == 128), "chroma {ow}x{oh}");
+        }
+    }
+
+    #[test]
     fn crops_and_detects_black() {
         let mut src = vec![0u8; 4 * 4 * 4];
         let f = Frame { data: src.clone(), w: 4, h: 4, bgra: false };
@@ -385,42 +400,73 @@ mod tests {
     }
 }
 
-/// Output size: the window scaled down to fit 1280x720, both sides even (H.264 needs that).
-pub fn out_size(w: u32, h: u32) -> (u32, u32) {
-    let s = (MAX_W as f64 / w as f64).min(MAX_H as f64 / h as f64).min(1.0);
-    let ow = ((w as f64 * s) as u32).max(2) & !1;
-    let oh = ((h as f64 * s) as u32).max(2) & !1;
+/// Output size: the window scaled down to fit a 16:9 box `max_h` tall (never scaled up), both
+/// sides even (H.264 needs that).
+pub fn out_size(w: u32, h: u32, max_h: u32) -> (u32, u32) {
+    let max_w = max_h * 16 / 9;
+    let s = (max_w as f64 / w.max(1) as f64).min(max_h as f64 / h.max(1) as f64).min(1.0);
+    let ow = ((w as f64 * s) as u32).max(16) & !1;
+    let oh = ((h as f64 * s) as u32).max(16) & !1;
     (ow, oh)
 }
 
-/// RGBA/BGRA (any size) to I420 at (ow, oh), scaling by sampling, in one pass.
+/// A sensible bitrate (kbps) for a height at 60 fps; the player lowers it on weak connections.
+pub fn default_kbps(h: u32) -> u32 {
+    match h {
+        0..=360 => 1200,
+        361..=480 => 2000,
+        481..=720 => 4500,
+        721..=1080 => 8000,
+        1081..=1440 => 14000,
+        _ => 25000,
+    }
+}
+
+/// RGBA/BGRA (any size) to I420 at (ow, oh), scaling by sampling, in one pass, split across CPU cores.
 pub fn to_i420(f: &Frame, ow: u32, oh: u32) -> Vec<u8> {
     let (sw, sh, ow, oh) = (f.w as usize, f.h as usize, ow as usize, oh as usize);
     let (ri, bi) = if f.bgra { (2, 0) } else { (0, 2) };
     let src = &f.data;
+    let cw = ow / 2;
     let mut out = vec![0u8; ow * oh * 3 / 2];
     let (y_plane, uv) = out.split_at_mut(ow * oh);
     let (u_plane, v_plane) = uv.split_at_mut(ow * oh / 4);
     let xmap: Vec<usize> = (0..ow).map(|x| (x * sw / ow).min(sw - 1)).collect();
-    for y in 0..oh {
-        let sy = (y * sh / oh).min(sh - 1);
-        let row = &src[sy * sw * 4..(sy + 1) * sw * 4];
-        let yrow = &mut y_plane[y * ow..(y + 1) * ow];
-        for x in 0..ow {
-            let i = xmap[x] * 4;
-            let (r, g, b) = (row[i + ri] as i32, row[i + 1] as i32, row[i + bi] as i32);
-            yrow[x] = (((66 * r + 129 * g + 25 * b + 128) >> 8) + 16).clamp(0, 255) as u8;
+    let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1).clamp(1, 8);
+    // Rows per piece, kept even so each piece owns whole chroma rows.
+    let rows = (((oh + threads - 1) / threads) + 1) & !1;
+    let xmap = &xmap;
+    std::thread::scope(|scope| {
+        let ys = y_plane.chunks_mut(rows * ow);
+        let us = u_plane.chunks_mut(rows / 2 * cw);
+        let vs = v_plane.chunks_mut(rows / 2 * cw);
+        for (i, ((yc, uc), vc)) in ys.zip(us).zip(vs).enumerate() {
+            scope.spawn(move || {
+                let y0 = i * rows;
+                let n = yc.len() / ow;
+                for dy in 0..n {
+                    let y = y0 + dy;
+                    let sy = (y * sh / oh).min(sh - 1);
+                    let row = &src[sy * sw * 4..(sy + 1) * sw * 4];
+                    let yrow = &mut yc[dy * ow..(dy + 1) * ow];
+                    for x in 0..ow {
+                        let i = xmap[x] * 4;
+                        let (r, g, b) = (row[i + ri] as i32, row[i + 1] as i32, row[i + bi] as i32);
+                        yrow[x] = (((66 * r + 129 * g + 25 * b + 128) >> 8) + 16).clamp(0, 255) as u8;
+                    }
+                    if dy % 2 == 0 {
+                        let base = (dy / 2) * cw;
+                        for cx in 0..cw {
+                            let i = xmap[cx * 2] * 4;
+                            let (r, g, b) = (row[i + ri] as i32, row[i + 1] as i32, row[i + bi] as i32);
+                            uc[base + cx] = (((-38 * r - 74 * g + 112 * b + 128) >> 8) + 128).clamp(0, 255) as u8;
+                            vc[base + cx] = (((112 * r - 94 * g - 18 * b + 128) >> 8) + 128).clamp(0, 255) as u8;
+                        }
+                    }
+                }
+            });
         }
-        if y % 2 == 0 {
-            let cw = ow / 2;
-            for cx in 0..cw {
-                let i = xmap[cx * 2] * 4;
-                let (r, g, b) = (row[i + ri] as i32, row[i + 1] as i32, row[i + bi] as i32);
-                u_plane[(y / 2) * cw + cx] = (((-38 * r - 74 * g + 112 * b + 128) >> 8) + 128).clamp(0, 255) as u8;
-                v_plane[(y / 2) * cw + cx] = (((112 * r - 94 * g - 18 * b + 128) >> 8) + 128).clamp(0, 255) as u8;
-            }
-        }
-    }
+    });
     out
 }
 
@@ -428,19 +474,29 @@ pub struct H264 {
     enc: Encoder,
     pub w: u32,
     pub h: u32,
+    pub fps: u32,
+    pub kbps: u32,
 }
 
 impl H264 {
-    pub fn new(w: u32, h: u32, fps: f32) -> Result<H264, String> {
-        let bps = ((w * h) as f32 * fps * 0.18) as u32; // about 5 Mbps at 720p30
+    /// A fast, low-delay encoder: no B-frames, fastest preset, few keyframes (lost pictures are
+    /// repaired by asking for a keyframe instead), work split across cores.
+    pub fn new(w: u32, h: u32, fps: u32, kbps: u32) -> Result<H264, String> {
+        let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1).clamp(1, 4) as u16;
         let config = EncoderConfig::new()
-            .bitrate(BitRate::from_bps(bps.clamp(1_500_000, 8_000_000)))
-            .max_frame_rate(FrameRate::from_hz(fps))
+            .bitrate(BitRate::from_bps(kbps.clamp(300, 60_000) * 1000))
+            .max_frame_rate(FrameRate::from_hz(fps as f32))
             .usage_type(UsageType::CameraVideoRealTime)
-            .intra_frame_period(IntraFramePeriod::from_num_frames((fps * 2.0) as u32))
+            .rate_control_mode(RateControlMode::Bitrate)
+            .complexity(Complexity::Low)
+            .num_threads(threads)
+            .scene_change_detect(false)
+            .background_detection(false)
+            .adaptive_quantization(false)
+            .intra_frame_period(IntraFramePeriod::from_num_frames(fps * 5))
             .skip_frames(true);
         let enc = Encoder::with_api_config(OpenH264API::from_source(), config).map_err(|e| e.to_string())?;
-        Ok(H264 { enc, w, h })
+        Ok(H264 { enc, w, h, fps, kbps })
     }
 
     pub fn keyframe(&mut self) {

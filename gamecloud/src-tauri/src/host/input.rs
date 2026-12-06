@@ -23,6 +23,13 @@ pub enum Msg {
     Pad { a: Vec<f64>, b: Vec<bool> },
     #[serde(rename = "p")]
     Ping { ts: f64 },
+    /// The picture the player wants: height (360..2160) and bitrate in kbps (0 = automatic).
+    #[serde(rename = "q")]
+    Quality {
+        h: u32,
+        #[serde(default)]
+        kbps: u32,
+    },
     #[serde(other)]
     Other,
 }

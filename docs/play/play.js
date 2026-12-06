@@ -136,6 +136,10 @@
       pc.onicecandidate = function (e) { console.log('[blaze] local candidate ' + (e.candidate ? e.candidate.candidate : 'done')); };
     }
     pc.ontrack = function (e) {
+      // Show each picture as soon as it arrives instead of buffering for smoothness: the biggest
+      // single cut in delay. (Browsers without these settings ignore them.)
+      try { if ('jitterBufferTarget' in e.receiver) e.receiver.jitterBufferTarget = 0; } catch (x) {}
+      try { e.receiver.playoutDelayHint = 0; } catch (x) {}
       if (e.track.kind === 'audio') {
         var a = $('sound');
         a.srcObject = new MediaStream([e.track]);
@@ -150,6 +154,10 @@
     pc.addTransceiver('audio', { direction: 'recvonly' });
     pc.addTransceiver('video', { direction: 'recvonly' });
     dc = pc.createDataChannel('input', { ordered: true });
+    // Mouse movement goes on its own channel that never waits for lost packets: a newer position
+    // replaces a lost one anyway, and clicks and keys aren't held up behind it.
+    mdc = pc.createDataChannel('move', { ordered: false, maxRetransmits: 0 });
+    dc.onopen = function () { resetQuality(); };
     dc.onmessage = function (ev) {
       var m; try { m = JSON.parse(ev.data); } catch (x) { return; }
       if (m.t === 'p') rtt = Math.round(performance.now() - m.ts);
@@ -190,6 +198,8 @@
     session = null;
     if (pollAbort) pollAbort.abort();
     try { if (dc) dc.close(); } catch (e) {}
+    try { if (mdc) mdc.close(); } catch (e) {}
+    mdc = null;
     try { if (pc) pc.close(); } catch (e) {}
     pc = dc = null;
     $('video').srcObject = null;
@@ -201,8 +211,70 @@
   }
 
   // ---- the stream and input --------------------------------------------------------------------------
-  var rtt = 0, statsTimer = null, idleTimer = null;
+  var rtt = 0, statsTimer = null, idleTimer = null, mdc = null;
   function send(o) { if (dc && dc.readyState === 'open') dc.send(JSON.stringify(o)); }
+  function sendMove(o) { if (mdc && mdc.readyState === 'open') mdc.send(JSON.stringify(o)); else send(o); }
+
+  // ---- picture quality -----------------------------------------------------------------------------
+  // Auto: 1080p on Full HD or sharper screens, else 720p, stepping down (to 360p) when the connection
+  // struggles and back up when it recovers. A fixed choice keeps its resolution and only adapts bitrate.
+  var HEIGHTS = [360, 480, 720, 1080, 1440, 2160];
+  var KBPS = { 360: 1200, 480: 2000, 720: 4500, 1080: 8000, 1440: 14000, 2160: 25000 };
+  var resChoice = 'auto';
+  try { resChoice = localStorage.getItem('blaze.res') || 'auto'; } catch (e) {}
+  function autoMax() { return Math.min(screen.width, screen.height) * (window.devicePixelRatio || 1) >= 1000 ? 1080 : 720; }
+  function capH() { return resChoice === 'auto' ? autoMax() : +resChoice; }
+  var q = { h: 720, kbps: 4500, good: 0, bad: 0, up: 0, lastLost: 0, lastRecv: 0, baseRtt: 0 }, lastQ = '';
+  function sendQuality(force) {
+    var k = q.h + ':' + Math.round(q.kbps);
+    if (!force && k === lastQ) return;
+    lastQ = k; send({ t: 'q', h: q.h, kbps: Math.round(q.kbps) }); showRes();
+  }
+  function resetQuality() { q.h = capH(); q.kbps = KBPS[q.h]; q.good = q.bad = q.up = 0; q.baseRtt = 0; sendQuality(true); }
+  function stepRes(dir) { var i = HEIGHTS.indexOf(q.h) + dir; if (i < 0 || i >= HEIGHTS.length || HEIGHTS[i] > capH()) return false; q.h = HEIGHTS[i]; return true; }
+  // Once a second: packet loss, and delay growing above its normal level (a queue building up
+  // somewhere), mean too much data. React fast to trouble, recover slowly.
+  function adapt(rep) {
+    var lost = 0, recv = 0;
+    rep.forEach(function (r) { if (r.type === 'inbound-rtp' && r.kind === 'video') { lost = r.packetsLost || 0; recv = r.packetsReceived || 0; } });
+    var dl = lost - q.lastLost, dr = recv - q.lastRecv; q.lastLost = lost; q.lastRecv = recv;
+    if (dr <= 0) return;
+    var loss = dl / (dl + dr);
+    if (rtt > 0) q.baseRtt = q.baseRtt ? Math.min(q.baseRtt * 1.002 + 0.1, rtt) : rtt;
+    var queueing = rtt > 0 && rtt > q.baseRtt + Math.max(40, q.baseRtt);
+    if (loss > 0.04 || queueing) {
+      q.good = 0; q.up = 0; q.bad++;
+      q.kbps = Math.max(300, q.kbps * 0.7);
+      if (resChoice === 'auto' && q.bad >= 2 && q.kbps < KBPS[q.h] * 0.5 && stepRes(-1)) { q.kbps = Math.min(q.kbps * 1.3, KBPS[q.h]); q.bad = 0; }
+    } else if (loss < 0.01 && !(rtt > q.baseRtt + 25)) {
+      q.bad = 0; q.good++;
+      if (q.good >= 3 && q.kbps < KBPS[q.h]) { q.kbps = Math.min(KBPS[q.h], q.kbps * 1.15); q.good = 0; }
+      if (q.kbps >= KBPS[q.h] && ++q.up >= 10 && resChoice === 'auto' && stepRes(1)) { q.kbps = KBPS[q.h] * 0.6; q.up = 0; }
+    }
+    sendQuality(false);
+  }
+  function resLabel() { return resChoice === 'auto' ? 'Auto' : resChoice + 'p'; }
+  function showRes() { $('h-res').textContent = resLabel(); }
+  $('h-res').onclick = function (e) {
+    e.stopPropagation();
+    var m = $('res-menu');
+    if (!m.classList.contains('hidden')) { m.classList.add('hidden'); return; }
+    m.innerHTML = '';
+    ['auto'].concat(HEIGHTS.slice().reverse().map(String)).forEach(function (v) {
+      var b = document.createElement('button');
+      b.textContent = v === 'auto' ? 'Auto (' + autoMax() + 'p)' : v + 'p' + (v === '2160' ? ' (4K)' : '');
+      if (v === resChoice) b.className = 'on';
+      b.onclick = function (ev) {
+        ev.stopPropagation(); resChoice = v;
+        try { localStorage.setItem('blaze.res', v); } catch (x) {}
+        m.classList.add('hidden'); resetQuality();
+        if (+v >= 1440) toast('Higher resolutions need a fast host PC. If it can\'t keep up, the picture drops from 60 to 30 fps.');
+      };
+      m.appendChild(b);
+    });
+    m.classList.remove('hidden');
+  };
+  document.addEventListener('pointerdown', function (e) { if (!e.target.closest || !e.target.closest('#res-menu')) $('res-menu').classList.add('hidden'); });
 
   function showStream() {
     if (!session) return;
@@ -210,7 +282,8 @@
     $('stream').classList.remove('hidden');
     $('h-game').textContent = session.name;
     $('pad').classList.toggle('hidden', !isTouch);
-    $('hint').textContent = isTouch ? 'Use the on-screen controls, or tap the game to click.' : 'Click the game to control it. Press Esc to free your mouse.';
+    $('hint').textContent = isPhone ? 'Tap ⛶ to play sideways in full screen. Touch the game to click (hold to keep holding).' : isTouch ? 'Use the on-screen controls, or touch the game to click.' : 'Click the game to control it. Press Esc to free your mouse.';
+    showRes();
     $('hint').style.opacity = 1;
     setTimeout(function () { $('hint').style.opacity = 0; }, 6000);
     var lastFrames = 0, lastT = performance.now();
@@ -231,7 +304,9 @@
           var l = rep.get(pair.localCandidateId), rm = rep.get(pair.remoteCandidateId);
           relayed = (l && l.candidateType === 'relay') || (rm && rm.candidateType === 'relay');
         }
-        if (fps !== null) $('h-stats').textContent = Math.max(0, Math.round(fps)) + ' fps' + (rtt ? ' · ' + rtt + ' ms' : '') + (relayed ? ' · relay' : '');
+        adapt(rep);
+        var vh = $('video').videoHeight;
+        if (fps !== null) $('h-stats').textContent = (vh ? vh + 'p · ' : '') + Math.max(0, Math.round(fps)) + ' fps' + (rtt ? ' · ' + rtt + ' ms' : '') + (relayed ? ' · relay' : '');
       });
     }, 1000);
     wake();
@@ -240,8 +315,9 @@
     $('stream').classList.add('hidden');
     clearInterval(statsTimer);
     if (document.pointerLockElement) document.exitPointerLock();
+    if (landscape) setLandscape(false);
     if (document.fullscreenElement) document.exitFullscreen().catch(function () {});
-    if (T && T.window) T.window.getCurrentWindow().setFullscreen(false).catch(function () {});
+    if (T && T.window && !isPhone) T.window.getCurrentWindow().setFullscreen(false).catch(function () {});
   }
   function wake() {
     $('stream').classList.remove('idle');
@@ -252,10 +328,12 @@
 
   // Where in the picture a point is (0..1), allowing for black bars.
   function videoPoint(cx, cy) {
-    var v = $('video'), r = v.getBoundingClientRect();
+    var v = $('video'), lx, ly, W, H;
+    if (rotated()) { lx = cy; ly = innerWidth - cx; W = v.offsetWidth; H = v.offsetHeight; }
+    else { var r = v.getBoundingClientRect(); lx = cx - r.left; ly = cy - r.top; W = r.width; H = r.height; }
     var vw = v.videoWidth || 16, vh = v.videoHeight || 9;
-    var s = Math.min(r.width / vw, r.height / vh), w = vw * s, h = vh * s;
-    var x = (cx - r.left - (r.width - w) / 2) / w, y = (cy - r.top - (r.height - h) / 2) / h;
+    var s = Math.min(W / vw, H / vh), w = vw * s, h = vh * s;
+    var x = (lx - (W - w) / 2) / w, y = (ly - (H - h) / 2) / h;
     return { x: Math.min(1, Math.max(0, x)), y: Math.min(1, Math.max(0, y)), inside: x >= 0 && x <= 1 && y >= 0 && y <= 1 };
   }
 
@@ -275,8 +353,8 @@
   window.addEventListener('pointermove', function (e) {
     if (!streaming() || e.pointerType === 'touch') return;
     wake();
-    if (document.pointerLockElement) send({ t: 'r', dx: e.movementX, dy: e.movementY });
-    else { var p = videoPoint(e.clientX, e.clientY); if (p.inside) send({ t: 'm', x: p.x, y: p.y }); }
+    if (document.pointerLockElement) sendMove({ t: 'r', dx: e.movementX, dy: e.movementY });
+    else { var p = videoPoint(e.clientX, e.clientY); if (p.inside) sendMove({ t: 'm', x: p.x, y: p.y }); }
   });
   video.addEventListener('wheel', function (e) { e.preventDefault(); send({ t: 'w', dy: -e.deltaY }); }, { passive: false });
   window.addEventListener('keydown', function (e) {
@@ -287,12 +365,27 @@
   window.addEventListener('keyup', function (e) { if (streaming()) { e.preventDefault(); send({ t: 'k', c: e.code, d: false }); } });
   window.addEventListener('blur', function () { /* the host releases held keys when focus changes */ });
 
-  // Taps on the picture are mouse clicks (touch screens).
+  // Touching the picture holds the mouse button for exactly as long as a finger is down, so
+  // hold-to-jump games (Geometry Dash) and dragging work. Moving a finger moves the mouse.
+  var held = {}, heldCount = 0;
   video.addEventListener('pointerdown', function (e) {
     if (e.pointerType !== 'touch') return;
     var p = videoPoint(e.clientX, e.clientY); if (!p.inside) return;
-    send({ t: 'm', x: p.x, y: p.y }); send({ t: 'b', b: 0, d: true });
-    setTimeout(function () { send({ t: 'b', b: 0, d: false }); }, 60);
+    try { video.setPointerCapture(e.pointerId); } catch (x) {}
+    held[e.pointerId] = true; heldCount++;
+    send({ t: 'm', x: p.x, y: p.y });
+    if (heldCount === 1) send({ t: 'b', b: 0, d: true });
+  });
+  video.addEventListener('pointermove', function (e) {
+    if (e.pointerType !== 'touch' || !held[e.pointerId]) return;
+    var p = videoPoint(e.clientX, e.clientY); sendMove({ t: 'm', x: p.x, y: p.y });
+  });
+  ['pointerup', 'pointercancel', 'lostpointercapture'].forEach(function (t) {
+    video.addEventListener(t, function (e) {
+      if (e.pointerType !== 'touch' || !held[e.pointerId]) return;
+      delete held[e.pointerId]; heldCount = Math.max(0, heldCount - 1);
+      if (!heldCount) send({ t: 'b', b: 0, d: false });
+    });
   });
 
   // ---- controllers: real gamepads and the on-screen pad ----------------------------------------------
@@ -325,6 +418,7 @@
     function move(e) {
       var r = st.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2, rad = r.width / 2;
       var dx = (e.clientX - cx) / rad, dy = (e.clientY - cy) / rad, m = Math.hypot(dx, dy);
+      if (rotated()) { var t = dx; dx = dy; dy = -t; }
       if (m > 1) { dx /= m; dy /= m; }
       vpad.a[idx] = dx; vpad.a[idx + 1] = dy;
       knob.style.transform = 'translate(' + dx * rad * 0.6 + 'px,' + dy * rad * 0.6 + 'px)';
@@ -346,7 +440,38 @@
   };
   // Browsers may block sound until the player interacts; any click on the game unblocks it.
   $('stream').addEventListener('pointerdown', function () { var a = $('sound'); if (a.srcObject && a.paused && !soundOff) a.play().catch(function () {}); });
+  // ---- landscape full screen on phones -------------------------------------------------------------
+  // Real full screen turned sideways where the phone allows it (Android browsers); otherwise (iPhone,
+  // the phone apps) the game view itself is turned sideways so it fills the screen horizontally.
+  var isPhone = isTouch && Math.min(screen.width, screen.height) < 820;
+  var landscape = false;
+  function rotated() { return $('stream').classList.contains('rot'); }
+  function layout() {
+    var st = $('stream'), rot = landscape && innerHeight > innerWidth;
+    st.classList.toggle('rot', rot);
+    st.style.width = rot ? innerHeight + 'px' : '';
+    st.style.height = rot ? innerWidth + 'px' : '';
+    st.classList.toggle('land', landscape);
+  }
+  window.addEventListener('resize', layout);
+  window.addEventListener('orientationchange', function () { setTimeout(layout, 150); });
+  function setLandscape(on) {
+    landscape = on;
+    var el = document.documentElement;
+    if (on) {
+      var p;
+      try { p = el.requestFullscreen ? el.requestFullscreen({ navigationUI: 'hide' }) : el.webkitRequestFullscreen ? el.webkitRequestFullscreen() : Promise.reject(); } catch (x) { p = Promise.reject(); }
+      Promise.resolve(p).then(function () { return screen.orientation && screen.orientation.lock ? screen.orientation.lock('landscape') : null; })
+        .catch(function () {}).then(layout);
+    } else {
+      try { if (screen.orientation && screen.orientation.unlock) screen.orientation.unlock(); } catch (x) {}
+      if (document.fullscreenElement) document.exitFullscreen().catch(function () {});
+      layout();
+    }
+    layout();
+  }
   $('h-full').onclick = function () {
+    if (isPhone) { setLandscape(!landscape); return; }
     if (T && T.window) { var w = T.window.getCurrentWindow(); w.isFullscreen().then(function (f) { w.setFullscreen(!f); }); return; }
     var el = $('stream');
     if (document.fullscreenElement) document.exitFullscreen(); else if (el.requestFullscreen) el.requestFullscreen().catch(function () {});

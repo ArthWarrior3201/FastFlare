@@ -98,6 +98,15 @@ select { background: var(--panel2); border: 1px solid var(--line); border-radius
 .hud button { border: 0; background: rgba(255,255,255,.08); border-radius: 10px; padding: 6px 10px; }
 .hud .leave { background: var(--bad); color: #fff; font-weight: 700; }
 .stream.idle .hud { opacity: .15; }
+.hud #h-res { font-size: 12px; font-weight: 700; min-width: 48px; }
+.res-menu { position: absolute; z-index: 4; top: calc(max(10px, env(safe-area-inset-top)) + 50px); left: 50%; transform: translateX(-50%); display: grid; gap: 4px; padding: 8px; border-radius: 14px; background: rgba(15,10,30,.92); border: 1px solid rgba(255,255,255,.1); backdrop-filter: blur(10px); min-width: 170px; }
+.res-menu button { border: 0; background: transparent; color: var(--text); text-align: left; padding: 9px 12px; border-radius: 9px; font-size: 14px; }
+.res-menu button:hover { background: rgba(255,255,255,.08); }
+.res-menu button.on { background: var(--grad); color: #fff; font-weight: 700; }
+/* Phones held upright in landscape mode: the whole game view is turned a quarter turn. */
+.stream.rot { inset: auto; top: 0; left: 0; transform-origin: top left; transform: rotate(90deg) translateY(-100%); }
+.stream.land .hud { gap: 6px; padding: 4px 6px 4px 12px; }
+.stream.land .hud b { display: none; }
 .hint { position: absolute; z-index: 2; bottom: 24px; left: 50%; transform: translateX(-50%); padding: 8px 16px; border-radius: 12px; background: rgba(15,10,30,.75); color: var(--muted); font-size: 13px; transition: opacity .6s; }
 
 .pad { position: absolute; inset: 0; z-index: 1; pointer-events: none; }

@@ -38,7 +38,8 @@ pub const DEFAULT_API: &str = "https://129-225-87-247.sslip.io";
 pub fn api() -> String {
     std::env::var("BLAZE_API").unwrap_or_else(|_| DEFAULT_API.to_string())
 }
-const FPS: f32 = 30.0;
+/// Frames per second when the host PC keeps up (it drops to 30 when it can't).
+const FPS_MAX: u32 = 60;
 
 #[derive(Serialize, Deserialize, Clone)]
 #[serde(default)]
@@ -561,6 +562,8 @@ impl Host {
         // Add the video track before the offer arrives, so it binds to the player's video slot.
         let sender = pc.add_track(Arc::clone(&track) as Arc<dyn TrackLocal + Send + Sync>).await.map_err(|e| e.to_string())?;
         let want_key = Arc::new(AtomicBool::new(true));
+        // The picture the player asked for: (height, kbps; 0 = default for the height). 720p until they say.
+        let quality: Arc<Mutex<(u32, u32)>> = Arc::new(Mutex::new((720, 0)));
         {
             let want_key = want_key.clone();
             tokio::spawn(async move {
@@ -575,19 +578,29 @@ impl Host {
         let channel: Arc<Mutex<Option<Arc<webrtc::data_channel::RTCDataChannel>>>> = Arc::new(Mutex::new(None));
         {
             let channel = channel.clone();
+            let quality = quality.clone();
             pc.on_data_channel(Box::new(move |dc: Arc<webrtc::data_channel::RTCDataChannel>| {
-                *channel.lock().unwrap() = Some(dc.clone());
+                // "input" is reliable (keys, clicks); "move" is fast and may drop (mouse movement).
+                if dc.label() == "input" {
+                    *channel.lock().unwrap() = Some(dc.clone());
+                }
                 let tx = in_tx.clone();
+                let quality = quality.clone();
                 let dc2 = dc.clone();
                 Box::pin(async move {
                     dc2.on_message(Box::new(move |msg: DataChannelMessage| {
                         let parsed: Option<input::Msg> = serde_json::from_slice(&msg.data).ok();
                         let dc3 = dc.clone();
                         let tx = tx.clone();
+                        let quality = quality.clone();
                         Box::pin(async move {
                             match parsed {
                                 Some(input::Msg::Ping { ts }) => {
                                     let _ = dc3.send_text(json!({ "t": "p", "ts": ts }).to_string()).await;
+                                }
+                                Some(input::Msg::Quality { h, kbps }) => {
+                                    let h = capture::HEIGHTS.iter().copied().min_by_key(|x| (*x as i64 - h as i64).abs()).unwrap_or(720);
+                                    *quality.lock().unwrap() = (h, kbps.min(60_000));
                                 }
                                 Some(m) => {
                                     let _ = tx.send(m);
@@ -630,27 +643,31 @@ impl Host {
         let _ = self.post(format!("/blaze/session/{session}/state"), json!({ "hostId": id, "secret": secret, "state": "live" })).await;
         self.set_status(app, "live", &game.name, "A player is playing.");
 
-        // Capture and encode on a plain thread; hand frames to WebRTC.
-        let (frame_tx, mut frame_rx) = tokio::sync::mpsc::channel::<Vec<u8>>(2);
+        // Capture and encode on two plain threads (so grabbing the next picture overlaps encoding
+        // this one); hand frames to WebRTC. Only the newest picture is ever encoded: if encoding
+        // falls behind, older pictures are skipped instead of queueing up as delay.
+        let (frame_tx, mut frame_rx) = tokio::sync::mpsc::channel::<(Vec<u8>, Duration)>(2);
         let stop = Arc::new(AtomicBool::new(false));
+        let latest: Arc<(Mutex<Option<(capture::Frame, Instant)>>, std::sync::Condvar)> = Arc::new((Mutex::new(None), std::sync::Condvar::new()));
+        let fps_now = Arc::new(std::sync::atomic::AtomicU32::new(FPS_MAX));
         let capture_thread = {
-            let (stop, geo, want_key, game) = (stop.clone(), geo.clone(), want_key.clone(), game.clone());
+            let (stop, geo, game, latest, fps_now) = (stop.clone(), geo.clone(), game.clone(), latest.clone(), fps_now.clone());
             let (names, before) = (names.clone(), before.clone());
             std::thread::spawn(move || {
                 let mut window = window;
                 let matcher = steam::Matcher::new(&game);
                 let mut black = 0u32;
-                let mut enc: Option<capture::H264> = None;
                 let mut sys = sysinfo::System::new();
                 let mut misses = 0;
-                let frame = Duration::from_secs_f32(1.0 / FPS);
                 let debug = std::env::var("BLAZE_DEBUG").is_ok();
-                let (mut grabbed, mut encoded, mut bytes, mut sent, mut last_log) = (0u64, 0u64, 0usize, 0u64, Instant::now());
+                let (mut grabbed, mut last_log, mut grab_ms) = (0u64, Instant::now(), 0f64);
                 while !stop.load(Ordering::SeqCst) {
                     let t0 = Instant::now();
+                    let frame = Duration::from_secs_f64(1.0 / fps_now.load(Ordering::Relaxed).max(1) as f64);
                     match window.grab() {
                         Some(img) => {
                             misses = 0;
+                            grab_ms = grab_ms * 0.9 + t0.elapsed().as_secs_f64() * 100.0;
                             // Full-screen games often come back as black frames: switch to grabbing
                             // the screen under the window once that shows the game instead.
                             if !window.screen_mode && capture::looks_black(&img) {
@@ -664,48 +681,13 @@ impl Host {
                             } else {
                                 black = 0;
                             }
-                            let (sw, sh) = (img.w, img.h);
                             if let Some(r) = window.rect() {
                                 *geo.lock().unwrap() = (r, window.focused());
                             }
-                            let (ow, oh) = capture::out_size(sw, sh);
                             grabbed += 1;
-                            if enc.as_ref().map(|e| (e.w, e.h)) != Some((ow, oh)) {
-                                enc = match capture::H264::new(ow, oh, FPS) {
-                                    Ok(e) => Some(e),
-                                    Err(err) => {
-                                        if debug {
-                                            eprintln!("[blaze] encoder error: {err}");
-                                        }
-                                        None
-                                    }
-                                };
-                                want_key.store(true, Ordering::SeqCst);
-                            }
-                            if let Some(e) = enc.as_mut() {
-                                if want_key.swap(false, Ordering::SeqCst) {
-                                    e.keyframe();
-                                }
-                                let yuv = capture::to_i420(&img, ow, oh);
-                                match e.encode(yuv) {
-                                    Ok(data) => {
-                                        encoded += 1;
-                                        bytes += data.len();
-                                        if !data.is_empty() {
-                                            if frame_tx.try_send(data).is_err() {
-                                                want_key.store(true, Ordering::SeqCst); // a frame was dropped
-                                            } else {
-                                                sent += 1;
-                                            }
-                                        }
-                                    }
-                                    Err(err) => {
-                                        if debug {
-                                            eprintln!("[blaze] encode error: {err}");
-                                        }
-                                    }
-                                }
-                            }
+                            let (slot, cv) = &*latest;
+                            *slot.lock().unwrap() = Some((img, t0));
+                            cv.notify_one();
                         }
                         None => {
                             misses += 1;
@@ -724,11 +706,107 @@ impl Host {
                         }
                     }
                     if debug && last_log.elapsed() > Duration::from_secs(2) {
-                        eprintln!("[blaze] capture: grabbed {grabbed}, encoded {encoded} ({bytes} bytes), sent {sent}, misses {misses}");
+                        eprintln!("[blaze] capture: grabbed {grabbed}, {grab_ms:.1} ms per grab, misses {misses}, screen mode {}", window.screen_mode);
                         last_log = Instant::now();
                     }
                     if let Some(rest) = frame.checked_sub(t0.elapsed()) {
                         std::thread::sleep(rest);
+                    }
+                }
+                stop.store(true, Ordering::SeqCst);
+                latest.1.notify_all();
+            })
+        };
+        let encode_thread = {
+            let (stop, want_key, latest, fps_now, quality) = (stop.clone(), want_key.clone(), latest.clone(), fps_now.clone(), quality.clone());
+            std::thread::spawn(move || {
+                let mut enc: Option<capture::H264> = None;
+                let debug = std::env::var("BLAZE_DEBUG").is_ok();
+                let (mut encoded, mut bytes, mut sent, mut last_log) = (0u64, 0usize, 0u64, Instant::now());
+                // How long one picture takes to convert and encode (ms, smoothed), to pick 60 or 30 fps.
+                let (mut work_ms, mut fast_since) = (0f64, Instant::now());
+                let mut last_t: Option<Instant> = None;
+                loop {
+                    let (img, t_cap) = {
+                        let (slot, cv) = &*latest;
+                        let mut g = slot.lock().unwrap();
+                        loop {
+                            if let Some(v) = g.take() {
+                                break v;
+                            }
+                            if stop.load(Ordering::SeqCst) {
+                                return;
+                            }
+                            g = cv.wait_timeout(g, Duration::from_millis(200)).unwrap().0;
+                        }
+                    };
+                    let t0 = Instant::now();
+                    let (want_h, want_kbps) = { let q = quality.lock().unwrap(); (q.0, q.1) };
+                    let fps = fps_now.load(Ordering::Relaxed);
+                    let (ow, oh) = capture::out_size(img.w, img.h, want_h);
+                    let kbps = if want_kbps > 0 { want_kbps } else { capture::default_kbps(want_h) * fps / FPS_MAX };
+                    let rebuild = match enc.as_ref() {
+                        None => true,
+                        // Bitrate changes rebuild the encoder only when they are big enough to matter.
+                        Some(e) => (e.w, e.h, e.fps) != (ow, oh, fps) || (e.kbps as f64 - kbps as f64).abs() > e.kbps as f64 * 0.15,
+                    };
+                    if rebuild {
+                        enc = match capture::H264::new(ow, oh, fps, kbps) {
+                            Ok(e) => Some(e),
+                            Err(err) => {
+                                if debug {
+                                    eprintln!("[blaze] encoder error: {err}");
+                                }
+                                None
+                            }
+                        };
+                        if debug {
+                            eprintln!("[blaze] encoder: {ow}x{oh} at {fps} fps, {kbps} kbps");
+                        }
+                        want_key.store(true, Ordering::SeqCst);
+                    }
+                    let Some(e) = enc.as_mut() else { continue };
+                    if want_key.swap(false, Ordering::SeqCst) {
+                        e.keyframe();
+                    }
+                    let yuv = capture::to_i420(&img, ow, oh);
+                    drop(img);
+                    match e.encode(yuv) {
+                        Ok(data) => {
+                            encoded += 1;
+                            bytes += data.len();
+                            if !data.is_empty() {
+                                // The picture lasts until the next one: use real capture times so playback is even.
+                                let dur = last_t.map(|l| t_cap.saturating_duration_since(l)).unwrap_or(Duration::from_secs_f64(1.0 / fps as f64));
+                                last_t = Some(t_cap);
+                                if frame_tx.try_send((data, dur.clamp(Duration::from_millis(5), Duration::from_millis(200)))).is_err() {
+                                    want_key.store(true, Ordering::SeqCst); // a frame was dropped
+                                } else {
+                                    sent += 1;
+                                }
+                            }
+                        }
+                        Err(err) => {
+                            if debug {
+                                eprintln!("[blaze] encode error: {err}");
+                            }
+                        }
+                    }
+                    // 60 fps when this PC keeps up, 30 when it can't (big resolutions, slow CPUs).
+                    work_ms = work_ms * 0.9 + t0.elapsed().as_secs_f64() * 100.0;
+                    if fps > 30 && work_ms > 14.5 {
+                        fps_now.store(30, Ordering::Relaxed);
+                        fast_since = Instant::now();
+                    } else if fps <= 30 && work_ms < 9.0 {
+                        if fast_since.elapsed() > Duration::from_secs(5) {
+                            fps_now.store(FPS_MAX, Ordering::Relaxed);
+                        }
+                    } else {
+                        fast_since = Instant::now();
+                    }
+                    if debug && last_log.elapsed() > Duration::from_secs(2) {
+                        eprintln!("[blaze] encode: {encoded} frames ({bytes} bytes), sent {sent}, {work_ms:.1} ms per frame, {fps} fps");
+                        last_log = Instant::now();
                     }
                 }
             })
@@ -737,8 +815,8 @@ impl Host {
             let track = track.clone();
             tokio::spawn(async move {
                 let debug = std::env::var("BLAZE_DEBUG").is_ok();
-                while let Some(data) = frame_rx.recv().await {
-                    let sample = Sample { data: Bytes::from(data), duration: Duration::from_secs_f32(1.0 / FPS), ..Default::default() };
+                while let Some((data, duration)) = frame_rx.recv().await {
+                    let sample = Sample { data: Bytes::from(data), duration, ..Default::default() };
                     if let Err(e) = track.write_sample(&sample).await {
                         if debug {
                             eprintln!("[blaze] write_sample error: {e}");
@@ -810,6 +888,7 @@ impl Host {
         input_stop.store(true, Ordering::SeqCst);
         let _ = tauri::async_runtime::spawn_blocking(move || {
             let _ = capture_thread.join();
+            let _ = encode_thread.join();
             let _ = input_thread.join();
         })
         .await;
