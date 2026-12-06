@@ -121,16 +121,173 @@ pub fn installed() -> Vec<Game> {
     games
 }
 
-/// A game counts as one of this game's processes when its program or arguments live inside the
-/// game's folder (this also catches Proton/Wine on Linux, which run the game's .exe).
+/// A path in one comparable form on every OS: no Windows "\\?\" prefix, forward slashes,
+/// lower case, no trailing slash. Windows' canonical paths start with "\\?\" while running
+/// programs report plain "C:\...", so without this the two never match.
+pub fn norm_path(p: &str) -> String {
+    let mut s = p.trim().to_string();
+    if let Some(rest) = s.strip_prefix(r"\\?\UNC\") {
+        s = format!(r"\\{rest}");
+    } else if let Some(rest) = s.strip_prefix(r"\\?\") {
+        s = rest.to_string();
+    }
+    let mut s = s.replace('\\', "/").to_lowercase();
+    while s.len() > 1 && s.ends_with('/') {
+        s.pop();
+    }
+    s
+}
+
+/// The game's folder in every spelling a process might report (as found, and with links resolved).
+fn game_dirs(game: &Game) -> Vec<String> {
+    let mut v = vec![norm_path(&game.install_dir.to_string_lossy())];
+    if let Ok(c) = std::fs::canonicalize(&game.install_dir) {
+        let c = norm_path(&c.to_string_lossy());
+        if !v.contains(&c) {
+            v.push(c);
+        }
+    }
+    v
+}
+
+fn inside(path: &str, dirs: &[String]) -> bool {
+    let p = norm_path(path);
+    dirs.iter().any(|d| p == *d || p.starts_with(&format!("{d}/")))
+}
+
+/// Program names found in the game's folder (a few levels deep): "forzahorizon5.exe",
+/// "geometry dash", "game.x86_64". Used when the OS won't tell us where a process lives,
+/// which happens with games that run with anti-cheat or higher privileges.
+pub fn program_names(game: &Game) -> Vec<String> {
+    fn walk(dir: &Path, depth: u32, out: &mut Vec<String>) {
+        let Ok(rd) = fs::read_dir(dir) else { return };
+        for e in rd.flatten().take(400) {
+            let path = e.path();
+            let name = e.file_name().to_string_lossy().to_lowercase();
+            let Ok(ft) = e.file_type() else { continue };
+            if ft.is_dir() {
+                if let Some(app) = name.strip_suffix(".app") {
+                    // macOS app bundle: its program has the bundle's name.
+                    out.push(app.to_string());
+                    continue;
+                }
+                if depth > 0 && !["__macosx", "redist", "_commonredist", "directx", "vcredist", "dotnet"].contains(&name.as_str()) {
+                    walk(&path, depth - 1, out);
+                }
+                continue;
+            }
+            let is_prog = if cfg!(windows) {
+                name.ends_with(".exe")
+            } else {
+                name.ends_with(".x86_64") || name.ends_with(".x86") || name.ends_with(".exe") || name.ends_with(".sh") || {
+                    #[cfg(unix)]
+                    {
+                        use std::os::unix::fs::PermissionsExt;
+                        !name.contains('.') && e.metadata().map(|m| m.permissions().mode() & 0o111 != 0).unwrap_or(false)
+                    }
+                    #[cfg(not(unix))]
+                    {
+                        false
+                    }
+                }
+            };
+            let skip = ["unins", "crashpad", "crashhandler", "crashreport", "vc_redist", "dxsetup", "dotnet", "ue4prereq", "uninstall", "setup.exe", "easyanticheat_setup", "launcher_helper"];
+            if is_prog && !skip.iter().any(|s| name.contains(s)) {
+                out.push(name);
+            }
+        }
+    }
+    let mut out = Vec::new();
+    walk(&game.install_dir, 3, &mut out);
+    out.sort();
+    out.dedup();
+    out
+}
+
+/// Recognises a game's processes. Build it once per session (it scans the game's folder).
+pub struct Matcher {
+    dirs: Vec<String>,
+    progs: Vec<String>,
+}
+
+impl Matcher {
+    pub fn new(game: &Game) -> Matcher {
+        Matcher { dirs: game_dirs(game), progs: program_names(game) }
+    }
+
+    /// Words the game's windows are likely named after: its Steam name, folder name and program names.
+    pub fn names(&self, game: &Game) -> Vec<String> {
+        let mut v = vec![game.name.clone()];
+        if let Some(d) = game.install_dir.file_name() {
+            v.push(d.to_string_lossy().into_owned());
+        }
+        for p in &self.progs {
+            let stem = p.trim_end_matches(".exe").trim_end_matches(".x86_64").trim_end_matches(".x86").trim_end_matches(".sh");
+            // Generic program names say nothing about the game.
+            if !["game", "launcher", "start", "run", "main", "app", "client", "play"].contains(&stem) {
+                v.push(stem.to_string());
+            }
+        }
+        v
+    }
+
+    /// The game's processes: anything run from its folder (also Proton/Wine running its .exe),
+    /// anything named like one of its programs, and their child processes.
+    pub fn pids(&self, sys: &sysinfo::System) -> Vec<u32> {
+        let procs = sys.processes();
+        let mut found: Vec<u32> = procs
+            .iter()
+            .filter(|(_, p)| {
+                if let Some(e) = p.exe() {
+                    if inside(&e.to_string_lossy(), &self.dirs) {
+                        return true;
+                    }
+                }
+                if p.cmd().iter().any(|a| inside(&a.to_string_lossy(), &self.dirs)) {
+                    return true;
+                }
+                // The OS hid where it runs from: go by its program name.
+                if p.exe().is_none() {
+                    let n = p.name().to_string_lossy().to_lowercase();
+                    return !n.is_empty() && self.progs.iter().any(|g| *g == n || g.trim_end_matches(".exe") == n.trim_end_matches(".exe"));
+                }
+                false
+            })
+            .map(|(pid, _)| pid.as_u32())
+            .collect();
+        // Child processes (the real game started by a bootstrapper in the folder).
+        loop {
+            let more: Vec<u32> = procs
+                .iter()
+                .filter(|(pid, p)| !found.contains(&pid.as_u32()) && p.parent().map(|pp| found.contains(&pp.as_u32())).unwrap_or(false))
+                .map(|(pid, _)| pid.as_u32())
+                .collect();
+            if more.is_empty() {
+                break;
+            }
+            found.extend(more);
+        }
+        found
+    }
+}
+
+/// The game's processes (see [`Matcher::pids`]).
 pub fn game_pids(sys: &sysinfo::System, game: &Game) -> Vec<u32> {
-    let dir = game.install_dir.to_string_lossy().to_lowercase();
-    sys.processes()
-        .iter()
-        .filter(|(_, p)| {
-            let exe = p.exe().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
-            exe.starts_with(&dir) || p.cmd().iter().any(|a| a.to_string_lossy().to_lowercase().starts_with(&dir))
-        })
-        .map(|(pid, _)| pid.as_u32())
-        .collect()
+    Matcher::new(game).pids(sys)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn paths_compare_on_every_os() {
+        let dirs = vec![norm_path(r"\\?\C:\Program Files (x86)\Steam\steamapps\common\ForzaHorizon5")];
+        assert!(inside(r"C:\Program Files (x86)\Steam\steamapps\common\ForzaHorizon5\ForzaHorizon5.exe", &dirs));
+        assert!(inside(r"c:/program files (x86)/steam/steamapps/common/forzahorizon5/", &dirs));
+        assert!(!inside(r"C:\Program Files (x86)\Steam\steamapps\common\ForzaHorizon5Demo\x.exe", &dirs));
+        let mac = vec![norm_path("/Users/a/Library/Application Support/Steam/steamapps/common/Geometry Dash")];
+        assert!(inside("/Users/a/Library/Application Support/Steam/steamapps/common/Geometry Dash/Geometry Dash.app/Contents/MacOS/Geometry Dash", &mac));
+        assert_eq!(norm_path(r"\\?\UNC\nas\games\x"), "//nas/games/x");
+    }
 }

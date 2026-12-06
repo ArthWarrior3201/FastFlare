@@ -282,6 +282,7 @@ impl Host {
         std::thread::spawn(move || {
             let mut sys = sysinfo::System::new();
             let mut running: HashSet<String> = HashSet::new();
+            let mut matchers: std::collections::HashMap<String, steam::Matcher> = std::collections::HashMap::new();
             let mut table_checked = Instant::now() - Duration::from_secs(86400);
             loop {
                 std::thread::sleep(Duration::from_secs(15));
@@ -296,7 +297,8 @@ impl Host {
                 sys.refresh_processes(sysinfo::ProcessesToUpdate::All, true);
                 let in_session = h.live.lock().unwrap().as_ref().map(|l| l.appid.clone());
                 for g in games {
-                    let now_running = !steam::game_pids(&sys, &g).is_empty();
+                    let m = matchers.entry(g.appid.clone()).or_insert_with(|| steam::Matcher::new(&g));
+                    let now_running = !m.pids(&sys).is_empty();
                     let was = running.contains(&g.appid);
                     if was && !now_running && in_session.as_deref() != Some(g.appid.as_str()) {
                         if let Some(t) = h.table() {
@@ -415,6 +417,10 @@ impl Host {
     async fn stream(self: Arc<Self>, app: &AppHandle, session: &str, game: &steam::Game, signals: &mut tokio::sync::mpsc::UnboundedReceiver<Value>, cancel: Arc<AtomicBool>, ice: &Value) -> Result<(), String> {
         let (id, secret) = self.creds();
         // Launch through Steam and wait for the game's window.
+        let matcher = steam::Matcher::new(game);
+        let names = matcher.names(game);
+        let before = capture::window_ids();
+        let already_open = { let mut sys = sysinfo::System::new(); sys.refresh_processes(sysinfo::ProcessesToUpdate::All, true); !matcher.pids(&sys).is_empty() };
         match std::env::var("BLAZE_TEST_LAUNCH") {
             // Testing without Steam: run a program from the game's folder instead.
             Ok(cmd) if !cmd.is_empty() => {
@@ -434,32 +440,28 @@ impl Host {
                 return Err("game_did_not_start".into());
             }
             sys.refresh_processes(sysinfo::ProcessesToUpdate::All, true);
-            let pids = steam::game_pids(&sys, game);
-            if !pids.is_empty() {
-                if let Some(w) = capture::find_window(&pids) {
-                    break w;
-                }
-            }
-            // The game's processes may not be recognisable (launchers, helpers): match its window by app name.
-            if started.elapsed() > Duration::from_secs(8) {
-                if let Some(w) = capture::find_window_named(&game.name) {
-                    break w;
-                }
+            let pids = matcher.pids(&sys);
+            // A brand-new window from an unknown program counts only once the game had time to
+            // start, and never if the game was already running (its window isn't new then).
+            let any_new = !already_open && started.elapsed() > Duration::from_secs(20);
+            if let Some(w) = capture::find_game_window(&capture::Hints { pids: &pids, names: &names, before: &before, any_new }) {
+                break w;
             }
             // Still nothing after a while and this Mac can't see other apps' windows: tell the player now.
             if started.elapsed() > Duration::from_secs(25) && perms::missing().contains(&"screen") {
                 return Err("host_needs_permission".into());
             }
             if std::env::var("BLAZE_DEBUG").is_ok() && started.elapsed().as_secs() % 10 == 0 {
-                eprintln!("[blaze] waiting for {} (install dir {}): game processes {:?}", game.name, game.install_dir.display(), pids);
+                eprintln!("[blaze] waiting for {} (install dir {}): game processes {:?}, names {:?}", game.name, game.install_dir.display(), pids, names);
                 for w in capture::describe_windows() {
                     eprintln!("[blaze]   window: {w}");
                 }
             }
             tokio::time::sleep(Duration::from_secs(1)).await;
         };
+        let win_pid = window.pid;
         if std::env::var("BLAZE_DEBUG").is_ok() {
-            eprintln!("[blaze] found the game window: {:?}", window.rect());
+            eprintln!("[blaze] found the game window: {:?} (process {win_pid})", window.rect());
         }
         tokio::time::sleep(Duration::from_secs(2)).await;
 
@@ -633,8 +635,11 @@ impl Host {
         let stop = Arc::new(AtomicBool::new(false));
         let capture_thread = {
             let (stop, geo, want_key, game) = (stop.clone(), geo.clone(), want_key.clone(), game.clone());
+            let (names, before) = (names.clone(), before.clone());
             std::thread::spawn(move || {
                 let mut window = window;
+                let matcher = steam::Matcher::new(&game);
+                let mut black = 0u32;
                 let mut enc: Option<capture::H264> = None;
                 let mut sys = sysinfo::System::new();
                 let mut misses = 0;
@@ -646,6 +651,19 @@ impl Host {
                     match window.grab() {
                         Some(img) => {
                             misses = 0;
+                            // Full-screen games often come back as black frames: switch to grabbing
+                            // the screen under the window once that shows the game instead.
+                            if !window.screen_mode && capture::looks_black(&img) {
+                                black += 1;
+                                if black == 60 && window.grab_screen().map(|f| !capture::looks_black(&f)).unwrap_or(false) {
+                                    if debug {
+                                        eprintln!("[blaze] window capture is black; capturing the screen under it instead");
+                                    }
+                                    window.screen_mode = true;
+                                }
+                            } else {
+                                black = 0;
+                            }
                             let (sw, sh) = (img.w, img.h);
                             if let Some(r) = window.rect() {
                                 *geo.lock().unwrap() = (r, window.focused());
@@ -694,12 +712,13 @@ impl Host {
                             if misses % 30 == 0 {
                                 // The game may have replaced its window (launcher, then game).
                                 sys.refresh_processes(sysinfo::ProcessesToUpdate::All, true);
-                                let pids = steam::game_pids(&sys, &game);
+                                let pids = matcher.pids(&sys);
                                 if pids.is_empty() && misses > 150 {
                                     break;
                                 }
-                                if let Some(w) = capture::find_window(&pids) {
+                                if let Some(w) = capture::find_game_window(&capture::Hints { pids: &pids, names: &names, before: &before, any_new: false }) {
                                     window = w;
+                                    black = 0;
                                 }
                             }
                         }
@@ -770,7 +789,8 @@ impl Host {
                 break "game_closed";
             }
             sys.refresh_processes(sysinfo::ProcessesToUpdate::All, true);
-            if steam::game_pids(&sys, game).is_empty() {
+            // Gone when none of its processes run, including the one that owns the window we stream.
+            if matcher.pids(&sys).is_empty() && (win_pid == 0 || sys.process(sysinfo::Pid::from_u32(win_pid)).is_none()) {
                 game_gone += 1;
                 if game_gone > 8 {
                     break "game_closed";
