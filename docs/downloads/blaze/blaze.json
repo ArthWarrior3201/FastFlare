@@ -1,48 +1,48 @@
 {
   "version": "1.0.0",
-  "built": "2026-12-06T05:28:09.053Z",
+  "built": "2026-12-06T07:00:08.731Z",
   "files": [
     {
       "file": "Blaze-Setup.exe",
-      "bytes": 5689890,
-      "sha256": "2e2b7cca15064ad3409d11bff14e5e0894665d996cd2279a8d2d440a7112ca2b",
-      "crc32": 3273248083
+      "bytes": 5675707,
+      "sha256": "c464341e843cdc8189049201014ce0f92fd149e126fa16950ee1de5acd5e54c8",
+      "crc32": 2047857484
     },
     {
       "file": "Blaze-mac.app.zip",
-      "bytes": 14591703,
-      "sha256": "c02fdb6dd1be0f8053e3ad1bead7295596b20d53e87def79ca836f1922604a74",
-      "crc32": 4262532423
+      "bytes": 14650466,
+      "sha256": "61031449c5a635564a7a7754d1971ff143cb2f1d2d4283333272aa2b8603a6e1",
+      "crc32": 3062105640
     },
     {
       "file": "Blaze.apk",
-      "bytes": 24955211,
-      "sha256": "84aad2e388d7a6eb5b19881d0329f9cd582b96b1a964691c8e64f9cdb489014f",
-      "crc32": 566950610
+      "bytes": 24959307,
+      "sha256": "6b0a4cdc9b6fa8b3171645d3648777a12164d6653f97ad399fd9a91db8ffc958",
+      "crc32": 3670207062
     },
     {
       "file": "Blaze.dmg",
-      "bytes": 14707156,
-      "sha256": "d6aef935ddeed33554cb089275012f0b50b7cba76caa23a622e7f9f58558260e",
-      "crc32": 2906275707
+      "bytes": 14783535,
+      "sha256": "17a17da9bb7c668b18545a275ac90e900a86a90ea300bdd5e3ffdd4107120587",
+      "crc32": 1462487473
     },
     {
       "file": "Blaze.ipa",
-      "bytes": 2237782,
-      "sha256": "21e3b7f971b0bc1cab0be185fccbd54397dc4a29b7c75d1d9f5f6c4a3d4c2abb",
-      "crc32": 1055596488
+      "bytes": 2240791,
+      "sha256": "e1ddc59c04cb35a9e7b7f7dd0fbd25782f36c171e8838dbab2f83f28a1e74e44",
+      "crc32": 1042740420
     },
     {
       "file": "blaze.x86_64.rpm",
-      "bytes": 9404490,
-      "sha256": "7e77cfc82ad21a3921e179de71daf51a2db785b387fbf983acc3cca588f019d8",
-      "crc32": 159638634
+      "bytes": 9412938,
+      "sha256": "d47f79ba4508dae6e518a494bfc3cea68c521d4cafaebc282e64a8c4aa8db9f4",
+      "crc32": 3488298130
     },
     {
       "file": "blaze_amd64.deb",
-      "bytes": 9398778,
-      "sha256": "f12cbf29e5d128d0bf0469570059c3dc97bd5dcab0ae673d493bf949e0540323",
-      "crc32": 1471371833
+      "bytes": 9407132,
+      "sha256": "64503e2e7c302d1de5cf6be912790ebf8263a5795cdba04421eba12148c61def",
+      "crc32": 2835709955
     }
   ]
 }
