@@ -1,10 +1,18 @@
 //! Hosting: offers this PC's games to Blaze players and runs play sessions.
 pub mod audio;
 pub mod capture;
+pub mod encode;
+#[cfg(target_os = "linux")]
+pub mod encode_linux;
+#[cfg(target_os = "macos")]
+pub mod encode_mac;
+#[cfg(windows)]
+pub mod encode_win;
 pub mod input;
 pub mod perms;
 pub mod saves;
 pub mod steam;
+pub mod stores;
 #[cfg(windows)]
 pub mod vpad;
 
@@ -122,7 +130,7 @@ impl Host {
     }
 
     pub fn refresh_games(&self) {
-        *self.games.lock().unwrap() = steam::installed();
+        *self.games.lock().unwrap() = stores::installed();
     }
 
     fn table(&self) -> Option<Arc<saves::Table>> {
@@ -427,9 +435,7 @@ impl Host {
             Ok(cmd) if !cmd.is_empty() => {
                 let _ = std::process::Command::new("sh").arg("-c").arg(cmd).spawn();
             }
-            _ => {
-                let _ = open::that_detached(format!("steam://rungameid/{}", game.appid));
-            }
+            _ => stores::launch(game),
         }
         let mut sys = sysinfo::System::new();
         let started = Instant::now();
@@ -564,6 +570,8 @@ impl Host {
         let want_key = Arc::new(AtomicBool::new(true));
         // The picture the player asked for: (height, kbps; 0 = default for the height). 720p until they say.
         let quality: Arc<Mutex<(u32, u32)>> = Arc::new(Mutex::new((720, 0)));
+        // Which encoder is running ("NVIDIA NVENC", "OpenH264 (CPU)"...), and whether it's on the graphics card.
+        let enc_info: Arc<Mutex<(String, bool)>> = Arc::new(Mutex::new((String::new(), false)));
         {
             let want_key = want_key.clone();
             tokio::spawn(async move {
@@ -579,6 +587,7 @@ impl Host {
         {
             let channel = channel.clone();
             let quality = quality.clone();
+            let enc_info = enc_info.clone();
             pc.on_data_channel(Box::new(move |dc: Arc<webrtc::data_channel::RTCDataChannel>| {
                 // "input" is reliable (keys, clicks); "move" is fast and may drop (mouse movement).
                 if dc.label() == "input" {
@@ -586,6 +595,7 @@ impl Host {
                 }
                 let tx = in_tx.clone();
                 let quality = quality.clone();
+                let enc_info = enc_info.clone();
                 let dc2 = dc.clone();
                 Box::pin(async move {
                     dc2.on_message(Box::new(move |msg: DataChannelMessage| {
@@ -593,10 +603,11 @@ impl Host {
                         let dc3 = dc.clone();
                         let tx = tx.clone();
                         let quality = quality.clone();
+                        let (enc_name, enc_gpu) = enc_info.lock().unwrap().clone();
                         Box::pin(async move {
                             match parsed {
                                 Some(input::Msg::Ping { ts }) => {
-                                    let _ = dc3.send_text(json!({ "t": "p", "ts": ts }).to_string()).await;
+                                    let _ = dc3.send_text(json!({ "t": "p", "ts": ts, "enc": enc_name, "gpu": enc_gpu }).to_string()).await;
                                 }
                                 Some(input::Msg::Quality { h, kbps }) => {
                                     let h = capture::HEIGHTS.iter().copied().min_by_key(|x| (*x as i64 - h as i64).abs()).unwrap_or(720);
@@ -718,9 +729,13 @@ impl Host {
             })
         };
         let encode_thread = {
-            let (stop, want_key, latest, fps_now, quality) = (stop.clone(), want_key.clone(), latest.clone(), fps_now.clone(), quality.clone());
+            let (stop, want_key, latest, fps_now, quality, enc_info) = (stop.clone(), want_key.clone(), latest.clone(), fps_now.clone(), quality.clone(), enc_info.clone());
             std::thread::spawn(move || {
-                let mut enc: Option<capture::H264> = None;
+                // A fresh session gets to try the graphics card encoder again.
+                encode::reset();
+                let mut enc: Option<Box<dyn encode::VideoEncoder>> = None;
+                let mut cur = (0u32, 0u32, 0u32, 0u32); // width, height, fps, kbps of `enc`
+                let mut errors = 0u32;
                 let debug = std::env::var("BLAZE_DEBUG").is_ok();
                 let (mut encoded, mut bytes, mut sent, mut last_log) = (0u64, 0usize, 0u64, Instant::now());
                 // How long one picture takes to convert and encode (ms, smoothed), to pick 60 or 30 fps.
@@ -745,13 +760,19 @@ impl Host {
                     let fps = fps_now.load(Ordering::Relaxed);
                     let (ow, oh) = capture::out_size(img.w, img.h, want_h);
                     let kbps = if want_kbps > 0 { want_kbps } else { capture::default_kbps(want_h) * fps / FPS_MAX };
-                    let rebuild = match enc.as_ref() {
-                        None => true,
-                        // Bitrate changes rebuild the encoder only when they are big enough to matter.
-                        Some(e) => (e.w, e.h, e.fps) != (ow, oh, fps) || (e.kbps as f64 - kbps as f64).abs() > e.kbps as f64 * 0.15,
-                    };
+                    // Size or frame rate changes need a new encoder; bitrate changes are applied in
+                    // place when the encoder allows it (else a new one, if the change is big enough).
+                    let mut rebuild = enc.is_none() || (cur.0, cur.1, cur.2) != (ow, oh, fps);
+                    if !rebuild && kbps != cur.3 {
+                        if enc.as_mut().map(|e| e.set_kbps(kbps)).unwrap_or(false) {
+                            cur.3 = kbps;
+                        } else if (cur.3 as f64 - kbps as f64).abs() > cur.3 as f64 * 0.15 {
+                            rebuild = true;
+                        }
+                    }
                     if rebuild {
-                        enc = match capture::H264::new(ow, oh, fps, kbps) {
+                        enc = None; // release the old encoder (and its GPU session) first
+                        enc = match encode::open(ow, oh, fps, kbps) {
                             Ok(e) => Some(e),
                             Err(err) => {
                                 if debug {
@@ -760,19 +781,20 @@ impl Host {
                                 None
                             }
                         };
+                        cur = (ow, oh, fps, kbps);
+                        *enc_info.lock().unwrap() = enc.as_ref().map(|e| (e.name(), e.hardware())).unwrap_or_default();
                         if debug {
-                            eprintln!("[blaze] encoder: {ow}x{oh} at {fps} fps, {kbps} kbps");
+                            eprintln!("[blaze] encoder: {} at {ow}x{oh}, {fps} fps, {kbps} kbps", enc.as_ref().map(|e| e.name()).unwrap_or_default());
                         }
                         want_key.store(true, Ordering::SeqCst);
                     }
                     let Some(e) = enc.as_mut() else { continue };
-                    if want_key.swap(false, Ordering::SeqCst) {
-                        e.keyframe();
-                    }
+                    let key = want_key.swap(false, Ordering::SeqCst);
                     let yuv = capture::to_i420(&img, ow, oh);
                     drop(img);
-                    match e.encode(yuv) {
+                    match e.encode(&yuv, key) {
                         Ok(data) => {
+                            errors = 0;
                             encoded += 1;
                             bytes += data.len();
                             if !data.is_empty() {
@@ -787,8 +809,18 @@ impl Host {
                             }
                         }
                         Err(err) => {
+                            errors += 1;
                             if debug {
-                                eprintln!("[blaze] encode error: {err}");
+                                eprintln!("[blaze] encode error ({}): {err}", e.name());
+                            }
+                            // A graphics card encoder that keeps failing is replaced by the CPU one.
+                            if errors >= 3 {
+                                if e.hardware() {
+                                    encode::gpu_failed();
+                                }
+                                enc = None;
+                                errors = 0;
+                                *enc_info.lock().unwrap() = Default::default();
                             }
                         }
                     }

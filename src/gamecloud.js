@@ -122,12 +122,30 @@ export function createGameCloud({ log = () => {}, fetchImpl = fetch, now = Date.
   }, 10_000);
   timer.unref?.();
 
+  // Game ids: Steam app ids ("570"), Epic games ("epic:<AppName>") and Xbox app games ("xbox:<PackageFamilyName>").
+  const GAME_ID = /^(\d{1,10}|(epic|xbox):[A-Za-z0-9._!~-]{1,120})$/;
+  // The same game from different stores counts as one when the names match ("Forza Horizon 5").
+  const sameName = (n) => String(n || '').toLowerCase().replace(/[™®©:'’\-]/g, '').replace(/\b(pc|windows|game of the year|goty|edition|standard)\b/g, '').replace(/[^a-z0-9]+/g, '');
+  // Steam artwork for Epic/Xbox games, found by name (null when Steam has no match).
+  const artIds = new Map();
+  async function resolveArt(name) {
+    const key = sameName(name);
+    if (!key || artIds.has(key)) return;
+    artIds.set(key, null);
+    const r = await fetchImpl(`https://store.steampowered.com/api/storesearch/?term=${encodeURIComponent(name)}&l=english&cc=US`, { headers: { 'User-Agent': 'Blaze/1.0' }, signal: AbortSignal.timeout(8000) }).catch(() => null);
+    const j = r && r.ok ? await r.json().catch(() => null) : null;
+    const hit = (j && Array.isArray(j.items) ? j.items : []).find((x) => sameName(x.name) === key);
+    if (hit) artIds.set(key, String(hit.id));
+    if (artIds.size > 5000) artIds.delete(artIds.keys().next().value);
+  }
+  const artFor = (id, name) => (/^\d+$/.test(id) ? id : artIds.get(sameName(name)) || null);
+
   function offered() {
     const games = new Map();
     for (const h of hosts.values()) {
       if (!online(h) || !h.accepting) continue;
       for (const [id, name] of h.games) {
-        const g = games.get(id) || { appid: id, name, hosts: 0, free: 0 };
+        const g = games.get(id) || { appid: id, name, hosts: 0, free: 0, art: artFor(id, name) };
         g.hosts++;
         if (!h.busy) g.free++;
         games.set(id, g);
@@ -157,7 +175,10 @@ export function createGameCloud({ log = () => {}, fetchImpl = fetch, now = Date.
     // Games offered by hosts whose name matches also count, even if Steam search missed them.
     const seen = new Set(items.map((i) => i.appid));
     const extra = [...avail.values()].filter((g) => !seen.has(g.appid) && g.name.toLowerCase().includes(key)).map((g) => ({ appid: g.appid, name: g.name }));
-    return [...extra, ...items].map((i) => ({ ...i, hosts: avail.get(i.appid)?.free || 0 }));
+    // A Steam result also counts as available when a host offers the same game from Epic or Xbox.
+    const freeByName = new Map();
+    for (const g of avail.values()) freeByName.set(sameName(g.name), (freeByName.get(sameName(g.name)) || 0) + g.free);
+    return [...extra, ...items].map((i) => ({ ...i, art: i.art || artFor(i.appid, i.name), hosts: avail.get(i.appid)?.free || (/^\d+$/.test(i.appid) ? freeByName.get(sameName(i.name)) || 0 : 0) }));
   }
 
   async function handle(req, res, url, ip) {
@@ -176,7 +197,8 @@ export function createGameCloud({ log = () => {}, fetchImpl = fetch, now = Date.
         hosts.set(id, h);
         h.newSecret = secret;
       }
-      h.games = new Map((Array.isArray(b.games) ? b.games : []).slice(0, 5000).filter((g) => g && /^\d{1,10}$/.test(String(g.id))).map((g) => [String(g.id), String(g.name || '').slice(0, 120)]));
+      h.games = new Map((Array.isArray(b.games) ? b.games : []).slice(0, 5000).filter((g) => g && GAME_ID.test(String(g.id))).map((g) => [String(g.id), String(g.name || '').slice(0, 120)]));
+      for (const [id, name] of h.games) if (!/^\d+$/.test(id)) resolveArt(name).catch(() => {});
       h.accepting = b.accepting !== false;
       const out = { hostId: h.id, games: h.games.size };
       if (h.newSecret) {
@@ -198,12 +220,20 @@ export function createGameCloud({ log = () => {}, fetchImpl = fetch, now = Date.
     if (p === '/blaze/play' && req.method === 'POST') {
       limit(ip, 'play', 30, 10 * 60_000);
       const b = await readBody(req);
-      const appid = String(b.appid || '');
-      if (!/^\d{1,10}$/.test(appid)) throw httpError(400, 'bad_game');
-      const candidates = [...hosts.values()].filter((h) => online(h) && h.accepting && !h.busy && h.games.has(appid));
+      const asked = String(b.appid || '');
+      if (!GAME_ID.test(asked)) throw httpError(400, 'bad_game');
+      const free = [...hosts.values()].filter((h) => online(h) && h.accepting && !h.busy);
+      let candidates = free.filter((h) => h.games.has(asked));
+      // Nobody has that exact copy: a host with the same game from another store will do.
+      let wantName = String(b.name || '');
+      if (!wantName) for (const h of hosts.values()) if (h.games.has(asked)) wantName = h.games.get(asked);
+      const key = sameName(wantName);
+      if (!candidates.length && key) candidates = free.filter((h) => [...h.games.values()].some((n) => sameName(n) === key));
       if (!candidates.length) throw httpError(404, 'no_host');
       candidates.sort((a, b2) => a.served - b2.served || Math.random() - 0.5);
       const h = candidates[0];
+      // The host's own id for the game (it may be the Epic or Xbox copy).
+      const appid = h.games.has(asked) ? asked : [...h.games.entries()].find(([, n]) => sameName(n) === key)[0];
       const s = {
         id: rand(12),
         key: rand(18),
@@ -280,7 +310,7 @@ export function createGameCloud({ log = () => {}, fetchImpl = fetch, now = Date.
 
     if (p === '/blaze/available' && req.method === 'GET') {
       const list = [...offered().values()].sort((a, b) => b.free - a.free || b.hosts - a.hosts || a.name.localeCompare(b.name)).slice(0, 200);
-      return send(res, 200, { games: list.map((g) => ({ appid: g.appid, name: g.name, hosts: g.free })) }, { ...CORS, 'Cache-Control': 'no-store' });
+      return send(res, 200, { games: list.map((g) => ({ appid: g.appid, name: g.name, hosts: g.free, art: artFor(g.appid, g.name) })) }, { ...CORS, 'Cache-Control': 'no-store' });
     }
 
     if (p === '/blaze/search' && req.method === 'GET') {

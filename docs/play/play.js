@@ -5,7 +5,9 @@
   var RELAY_ONLY = /[?&]relay=1/.test(location.search); // testing: connect only through the relay
   var T = window.__TAURI__;
   var $ = function (id) { return document.getElementById(id); };
-  var art = function (id) { return 'https://cdn.cloudflare.steamstatic.com/steam/apps/' + id + '/header.jpg'; };
+  // Steam artwork; Epic and Xbox games use the Steam art the server matched by name (if any).
+  var art = function (g) { var id = (g && (g.art || g.appid)) || g; return /^\d+$/.test(String(id)) ? 'https://cdn.cloudflare.steamstatic.com/steam/apps/' + id + '/header.jpg' : 'data:,'; };
+  var storeOf = function (id) { return /^epic:/.test(id) ? 'Epic Games' : /^xbox:/.test(id) ? 'Xbox app' : 'Steam'; };
   var isTouch = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
 
   function toast(t, ms) {
@@ -41,7 +43,7 @@
     el.className = 'game';
     el.innerHTML = '<div class="art"><img alt="" loading="lazy"></div><div class="body"><b></b><div class="foot"><span class="badge"></span><button class="btn"></button></div></div>';
     var img = el.querySelector('img');
-    img.src = art(g.appid);
+    img.src = art(g);
     img.onerror = function () { var s = document.createElement('span'); s.textContent = g.name; img.replaceWith(s); };
     el.querySelector('b').textContent = g.name;
     var badge = el.querySelector('.badge'), btn = el.querySelector('button');
@@ -88,14 +90,14 @@
     if (session) return;
     $('c-art').style.visibility = 'visible';
     $('c-art').onerror = function () { this.style.visibility = 'hidden'; };
-    $('c-art').src = art(g.appid);
+    $('c-art').src = art(g);
     $('c-title').textContent = g.name;
     $('c-msg').textContent = '';
     ['find', 'launch', 'link'].forEach(function (s) { step(s, ''); });
     step('find', 'on');
     $('connect').classList.remove('hidden');
     $('c-cancel').textContent = 'Cancel';
-    api('/blaze/play', { appid: g.appid }).then(function (s) {
+    api('/blaze/play', { appid: g.appid, name: g.name }).then(function (s) {
       session = { id: s.session, key: s.key, name: s.name || g.name, appid: g.appid, ice: s.iceServers && s.iceServers.length ? s.iceServers : ICE };
       step('find', 'done'); step('launch', 'on');
       $('c-msg').textContent = 'A host was found. Starting ' + session.name + ' on their PC…';
@@ -160,7 +162,7 @@
     dc.onopen = function () { resetQuality(); };
     dc.onmessage = function (ev) {
       var m; try { m = JSON.parse(ev.data); } catch (x) { return; }
-      if (m.t === 'p') rtt = Math.round(performance.now() - m.ts);
+      if (m.t === 'p') { rtt = Math.round(performance.now() - m.ts); if (m.enc !== undefined) hostEnc = { name: m.enc, gpu: !!m.gpu }; }
       if (m.t === 'bye') finish(REASONS[m.reason] || 'The session ended.');
     };
     pc.onconnectionstatechange = function () { if (pc && pc.connectionState === 'failed') finish('Could not connect to the host. Their network may block direct connections.'); };
@@ -211,7 +213,7 @@
   }
 
   // ---- the stream and input --------------------------------------------------------------------------
-  var rtt = 0, statsTimer = null, idleTimer = null, mdc = null;
+  var rtt = 0, statsTimer = null, idleTimer = null, mdc = null, hostEnc = null, decodeWarned = false, decodeChecks = 0;
   function send(o) { if (dc && dc.readyState === 'open') dc.send(JSON.stringify(o)); }
   function sendMove(o) { if (mdc && mdc.readyState === 'open') mdc.send(JSON.stringify(o)); else send(o); }
 
@@ -252,6 +254,22 @@
       if (q.kbps >= KBPS[q.h] && ++q.up >= 10 && resChoice === 'auto' && stepRes(1)) { q.kbps = KBPS[q.h] * 0.6; q.up = 0; }
     }
     sendQuality(false);
+  }
+  // Is this browser decoding the game on the graphics card? Chrome/Edge say so in their stats
+  // (powerEfficientDecoder). If not, hardware acceleration is probably off in the browser.
+  var dec = { name: '', gpu: null };
+  function checkDecoder(rep) {
+    rep.forEach(function (r) {
+      if (r.type !== 'inbound-rtp' || r.kind !== 'video' || !r.framesDecoded) return;
+      if (typeof r.powerEfficientDecoder === 'boolean') dec.gpu = r.powerEfficientDecoder;
+      if (r.decoderImplementation) dec.name = r.decoderImplementation;
+    });
+    if (dec.gpu === false && ++decodeChecks >= 4 && !decodeWarned) {
+      decodeWarned = true;
+      toast('Your browser is decoding the game without your graphics card, which adds delay. Turn on hardware acceleration in your browser settings (see the Blaze page for how).', 12000);
+    }
+    $('h-stats').title = 'Your decoder: ' + (dec.name || 'unknown') + (dec.gpu === null ? '' : dec.gpu ? ' (graphics card)' : ' (CPU)') +
+      (hostEnc && hostEnc.name ? '\nHost encoder: ' + hostEnc.name : '');
   }
   function resLabel() { return resChoice === 'auto' ? 'Auto' : resChoice + 'p'; }
   function showRes() { $('h-res').textContent = resLabel(); }
@@ -305,8 +323,10 @@
           relayed = (l && l.candidateType === 'relay') || (rm && rm.candidateType === 'relay');
         }
         adapt(rep);
+        checkDecoder(rep);
         var vh = $('video').videoHeight;
-        if (fps !== null) $('h-stats').textContent = (vh ? vh + 'p · ' : '') + Math.max(0, Math.round(fps)) + ' fps' + (rtt ? ' · ' + rtt + ' ms' : '') + (relayed ? ' · relay' : '');
+        var gpuTag = hostEnc && hostEnc.name ? (hostEnc.gpu ? ' · GPU' : ' · CPU') : '';
+        if (fps !== null) $('h-stats').textContent = (vh ? vh + 'p · ' : '') + Math.max(0, Math.round(fps)) + ' fps' + (rtt ? ' · ' + rtt + ' ms' : '') + gpuTag + (relayed ? ' · relay' : '');
       });
     }, 1000);
     wake();
@@ -496,18 +516,20 @@
         (miss.indexOf('accessibility') >= 0 ? 'Accessibility lets players control the game. ' : '') +
         'In System Settings → Privacy & Security, remove Blaze from the list with –, add it again with + and switch it on. Then quit Blaze (menu bar → Quit) and open it again.';
       var ul = $('games'); ul.innerHTML = '';
-      if (!st.steam) { $('games-note').textContent = 'Steam was not found on this PC. Blaze shares games installed through Steam.'; return; }
-      if (!st.games.length) { $('games-note').textContent = 'No installed Steam games were found.'; return; }
-      $('games-note').textContent = 'Choose which games players can play. Blaze finds games installed through Steam.';
+      var stores = st.stores || (st.steam ? ['Steam'] : []);
+      if (!stores.length) { $('games-note').textContent = 'No game launcher was found on this PC. Blaze shares games installed through Steam, Epic Games or the Xbox app.'; return; }
+      if (!st.games.length) { $('games-note').textContent = 'No installed games were found in ' + stores.join(', ') + '.'; return; }
+      $('games-note').textContent = 'Choose which games players can play. Found on this PC: ' + stores.join(', ') + '.';
       st.games.forEach(function (g) {
         var li = document.createElement('li');
         li.innerHTML = '<img alt=""><div><b></b><div class="meta"></div></div><label class="sw"><input type="checkbox"><span></span></label>';
-        li.querySelector('img').src = art(g.appid);
+        li.querySelector('img').src = art(g);
         li.querySelector('img').onerror = function () { this.style.visibility = 'hidden'; };
         li.querySelector('b').textContent = g.name;
         var meta = li.querySelector('.meta');
-        if (g.saves) meta.textContent = 'Saves protected' + (g.lastBackup ? ' · last copy ' + ago(g.lastBackup) : '');
-        else { meta.textContent = 'Save location unknown: Blaze cannot protect this game\'s progress'; meta.className = 'meta warn'; }
+        var from = storeOf(g.appid) + ' · ';
+        if (g.saves) meta.textContent = from + 'Saves protected' + (g.lastBackup ? ' · last copy ' + ago(g.lastBackup) : '');
+        else { meta.textContent = from + 'Save location unknown: Blaze cannot protect this game\'s progress'; meta.className = 'meta warn'; }
         var cb = li.querySelector('input'); cb.checked = g.offered;
         cb.onchange = function () { inv('set_offered', { appid: g.appid, on: cb.checked }); };
         ul.appendChild(li);

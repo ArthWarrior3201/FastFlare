@@ -58,7 +58,7 @@ fn never_game(c: &Cand) -> bool {
     let own = std::process::id();
     c.pid == own
         || [
-            "steam", "steamwebhelper", "blaze", "chrome", "googlechrome", "firefox", "msedge", "microsoftedge", "safari", "opera", "brave", "arc", "vivaldi", "discord", "explorer", "finder", "dock", "windowserver", "systemsettings", "controlcenter", "notificationcenter", "spotlight", "textinputhost", "shellexperiencehost", "searchhost", "startmenuexperiencehost", "applicationframehost", "gnomeshell", "plasmashell", "xfdesktop", "nautilus", "dolphin", "code", "terminal", "iterm2", "windowsterminal", "obs", "obs64", "nvidiaoverlay", "nvcontainer", "gamebar", "xboxgamebar",
+            "steam", "steamwebhelper", "blaze", "chrome", "googlechrome", "firefox", "msedge", "microsoftedge", "safari", "opera", "brave", "arc", "vivaldi", "discord", "explorer", "finder", "dock", "windowserver", "systemsettings", "controlcenter", "notificationcenter", "spotlight", "textinputhost", "shellexperiencehost", "searchhost", "startmenuexperiencehost", "epicgameslauncher", "epicwebhelper", "epicgames", "xboxpcapp", "xbox", "gamingservices", "gamebarftserver", "gnomeshell", "plasmashell", "xfdesktop", "nautilus", "dolphin", "code", "terminal", "iterm2", "windowsterminal", "obs", "obs64", "nvidiaoverlay", "nvcontainer", "gamebar", "xboxgamebar",
         ]
         .contains(&app.as_str())
         || app.starts_with("steamwebhelper")

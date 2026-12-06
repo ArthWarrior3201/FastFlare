@@ -27,6 +27,7 @@ mod desktop {
             "status": h.0.status(),
             "games": h.0.game_rows(),
             "steam": !crate::host::steam::roots().is_empty(),
+            "stores": crate::host::stores::found(),
             "autostart": s.autostart,
             "maxMinutes": s.max_minutes,
             "missing": crate::host::perms::missing(),

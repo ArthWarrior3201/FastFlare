@@ -75,7 +75,8 @@
     <div>
       <h3>For Hosts</h3>
       <ul>
-        <li><b>Share what you choose.</b> Pick exactly which of your Steam games players may play.</li>
+        <li><b>Share what you choose.</b> Pick exactly which of your Steam, Epic Games and Xbox app games players may play.</li>
+        <li><b>Uses your graphics card.</b> Blaze encodes the stream on your GPU (NVIDIA, AMD, Intel including integrated graphics, and every Mac), so your games keep their frame rate.</li>
         <li><b>Only the game is shared.</b> Players see the game's window and control the game, never your desktop, files or other apps.</li>
         <li><b>Your saves are safe.</b> Blaze copies your saves before every session and restores them afterwards, so your progress is never overwritten.</li>
         <li><b>Stop any time.</b> Press <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>B</kbd> or use the tray icon to end a session instantly.</li>
@@ -111,9 +112,21 @@
     </ol>
     <p class="fine">Why the Terminal step: newer versions of macOS (especially macOS Tahoe 26) block apps that don't carry an Apple-issued signature, and Blaze doesn't have one yet. The command removes the "downloaded from the internet" quarantine mark so macOS Gatekeeper lets Blaze open. It changes nothing else on your Mac.</p>
 
+  <h2 id="smooth">For the Smoothest Play: Hardware Acceleration</h2>
+  <p>Blaze streams at up to 60 frames per second, at 720p or 1080p automatically (choose anything from 360p to 4K with the quality button while playing). Your device shows the stream with its graphics chip, which keeps the delay low and saves battery. That needs <b>hardware acceleration</b> switched on in your browser. It is on by default, but if Blaze tells you your browser is decoding without your graphics card, check it:</p>
+  <ul>
+    <li><b>Chrome:</b> <em>Settings → System → Use graphics acceleration when available</em>, switch it on, then <em>Relaunch</em>.</li>
+    <li><b>Microsoft Edge:</b> <em>Settings → System and performance → Use graphics acceleration when available</em>, switch it on, then <em>Restart</em>.</li>
+    <li><b>Firefox:</b> <em>Settings → General → Performance</em>, untick <em>Use recommended performance settings</em> and tick <em>Use hardware acceleration when available</em>, then restart Firefox.</li>
+    <li><b>Safari (Mac, iPhone, iPad):</b> always uses the graphics chip; nothing to change.</li>
+    <li><b>Android phones:</b> Chrome uses the graphics chip automatically. If the stream stutters, check that <em>Battery saver</em> or <em>Power saving mode</em> is off, since it can slow the graphics chip down.</li>
+    <li><b>The Blaze apps:</b> use the graphics chip automatically.</li>
+  </ul>
+  <p class="fine">While playing, the bar at the top shows the resolution, frame rate and delay, and whether the host encodes on its graphics card (GPU) or processor (CPU). Point at it to see more detail. Chrome and Edge give the lowest delay.</p>
+
   <h2>Hosting Your Games</h2>
   <ol class="steps">
-    <li><strong>Install Blaze and open the Host tab</strong>Blaze lists the games installed through Steam on your PC.</li>
+    <li><strong>Install Blaze and open the Host tab</strong>Blaze lists the games installed through Steam, Epic Games and the Xbox app (Game Pass for PC) on your PC.</li>
     <li><strong>Choose games and turn hosting on</strong>Tick the games you are happy to share. While hosting is on, your PC appears to players looking for those games.</li>
     <li><strong>That's it</strong>When a player picks one of your games, Blaze starts it, streams it, and closes it when they leave, then puts your saves back exactly as they were.</li>
   </ol>
@@ -129,7 +142,9 @@
   <h3>Can a player do anything else on my PC?</h3>
   <p>Players only see the game's window and their input only reaches the game while it is in front. The mouse is held inside the game, and system shortcuts such as the Windows key, Alt+Tab, Alt+F4 and the Steam overlay are blocked. You can end a session at any moment.</p>
   <h3>Which games can I host?</h3>
-  <p>Games installed through Steam. Only share games you own, and check that a game's terms allow streaming it to other people.</p>
+  <p>Games installed through Steam (Windows, Mac, Linux), Epic Games (Windows, Mac) and the Xbox app, including Game Pass for PC (Windows). Only share games you own, and check that a game's terms allow streaming it to other people.</p>
+  <h3>Does hosting slow my PC down?</h3>
+  <p>Very little. Blaze encodes the stream with your graphics card's video encoder, a separate part of the chip from the one that draws games: NVIDIA NVENC, AMD, Intel Quick Sync (integrated graphics too) on Windows, the media engine on every Mac, and VA-API or NVENC on Linux (install <code>ffmpeg</code>). If no hardware encoder is available, Blaze uses the processor instead.</p>
 </main>
 <footer>FastFlare</footer>
 <script>

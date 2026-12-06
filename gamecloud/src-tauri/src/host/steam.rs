@@ -10,6 +10,9 @@ pub struct Game {
     pub install_dir: PathBuf,
     #[serde(skip)]
     pub library: PathBuf,
+    /// How to start it: a launcher link (steam://, com.epicgames.launcher://) or an Xbox app id.
+    #[serde(skip)]
+    pub launch: String,
 }
 
 // Steam tools that are not games.
@@ -27,7 +30,10 @@ pub fn roots() -> Vec<PathBuf> {
     let home = dirs::home_dir().unwrap_or_default();
     if cfg!(windows) {
         #[cfg(windows)]
-        if let Ok(out) = std::process::Command::new("reg").args(["query", r"HKCU\Software\Valve\Steam", "/v", "SteamPath"]).output() {
+        if let Ok(out) = {
+            use std::os::windows::process::CommandExt;
+            std::process::Command::new("reg").args(["query", r"HKCU\Software\Valve\Steam", "/v", "SteamPath"]).creation_flags(0x0800_0000).output()
+        } {
             let s = String::from_utf8_lossy(&out.stdout);
             if let Some(line) = s.lines().find(|l| l.contains("SteamPath")) {
                 if let Some(p) = line.split("REG_SZ").nth(1) {
@@ -113,7 +119,8 @@ pub fn installed() -> Vec<Game> {
                 if !install_dir.is_dir() || games.iter().any(|g| g.appid == appid) {
                     continue;
                 }
-                games.push(Game { appid, name: title, install_dir, library: lib.clone() });
+                let launch = format!("steam://rungameid/{appid}");
+                games.push(Game { appid, name: title, install_dir, library: lib.clone(), launch });
             }
         }
     }

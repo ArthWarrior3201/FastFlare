@@ -769,7 +769,7 @@ test('Blaze: host offers games, player is matched, signals relay both ways, sess
     assert.equal((await post('/blaze/host/hello', { hostId: hello.hostId, secret: 'wrong', games: [] })).status, 403);
 
     const avail = await get('/blaze/available');
-    assert.deepEqual(avail.games, [{ appid: '570', name: 'Dota 2', hosts: 1 }]);
+    assert.deepEqual(avail.games, [{ appid: '570', name: 'Dota 2', hosts: 1, art: '570' }]);
     const found = await get('/blaze/search?q=dota');
     assert.equal(found.games.find((g) => g.appid === '570').hosts, 1);
     assert.equal(found.games.find((g) => g.appid === '730').hosts, 0);
@@ -810,6 +810,20 @@ test('Blaze: host offers games, player is matched, signals relay both ways, sess
     assert.equal((await post('/blaze/signal', { session: play.session, role: 'player', key: play.key, data: {} })).status, 404, 'ended sessions take no more signals');
     const again = await (await post('/blaze/play', { appid: '570' })).json();
     assert.ok(again.session, 'the host is free again');
+
+    // Epic and Xbox games: accepted ids, artwork found on Steam by name, and a Steam pick reaches
+    // a host that has the same game from another store.
+    const xb = await (await post('/blaze/host/hello', { games: [{ id: 'xbox:Microsoft.624F8B84B80_8wekyb3d8bbwe', name: 'Counter-Strike 2' }, { id: 'epic:Fortnite', name: 'Fortnite' }, { id: 'epic:bad id', name: 'x' }] })).json();
+    assert.equal(xb.games, 2, 'bad ids are dropped');
+    await new Promise((r) => setTimeout(r, 50));
+    const av = (await get('/blaze/available')).games;
+    assert.equal(av.find((g) => g.appid.startsWith('xbox:')).art, '730', 'Steam artwork by name');
+    assert.equal((await get('/blaze/search?q=counter')).games.find((g) => g.appid === '730').hosts, 1, 'the Steam result shows the Xbox copy as available');
+    const cross = await (await post('/blaze/play', { appid: '730', name: 'Counter-Strike 2' })).json();
+    assert.equal(cross.appid, 'xbox:Microsoft.624F8B84B80_8wekyb3d8bbwe', 'the host gets its own id for the game');
+    m = await get(`/blaze/host/poll?hostId=${xb.hostId}&secret=${xb.secret}`);
+    assert.equal(m.messages[0].appid, 'xbox:Microsoft.624F8B84B80_8wekyb3d8bbwe');
+    assert.equal((await post('/blaze/play', { appid: 'epic:Fortnite' })).status, 404, 'that host is busy now');
   } finally {
     await app.stop();
   }
