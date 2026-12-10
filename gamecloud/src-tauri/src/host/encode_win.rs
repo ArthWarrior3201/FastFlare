@@ -6,8 +6,9 @@
 use super::encode::{i420_to_nv12, VideoEncoder};
 use std::mem::ManuallyDrop;
 use std::time::{Duration, Instant};
-use windows::core::{Interface, GUID, HRESULT, PCSTR, VARIANT};
-use windows::Win32::Media::DirectShow::ICodecAPI;
+use windows::core::{Interface, GUID, HRESULT, PCSTR};
+use windows::Win32::Foundation::{HMODULE, VARIANT_FALSE, VARIANT_TRUE};
+use windows::Win32::System::Variant::{VARIANT, VARIANT_0, VARIANT_0_0, VARIANT_0_0_0, VT_BOOL, VT_UI4};
 use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
 use windows::Win32::Graphics::Direct3D::D3D_DRIVER_TYPE_UNKNOWN;
 use windows::Win32::Graphics::Direct3D11::{D3D11CreateDevice, ID3D11Device, D3D11_CREATE_DEVICE_BGRA_SUPPORT, D3D11_CREATE_DEVICE_VIDEO_SUPPORT, D3D11_SDK_VERSION};
@@ -127,7 +128,7 @@ unsafe fn device_manager(a: &IMFActivate) -> Option<IMFDXGIDeviceManager> {
         None
     });
     let mut dev: Option<ID3D11Device> = None;
-    D3D11CreateDevice(adapter.as_ref(), D3D_DRIVER_TYPE_UNKNOWN, None, D3D11_CREATE_DEVICE_VIDEO_SUPPORT | D3D11_CREATE_DEVICE_BGRA_SUPPORT, None, D3D11_SDK_VERSION, Some(&mut dev), None, None).ok()?;
+    D3D11CreateDevice(adapter.as_ref(), D3D_DRIVER_TYPE_UNKNOWN, HMODULE::default(), D3D11_CREATE_DEVICE_VIDEO_SUPPORT | D3D11_CREATE_DEVICE_BGRA_SUPPORT, None, D3D11_SDK_VERSION, Some(&mut dev), None, None).ok()?;
     let dev = dev?;
     if let Ok(mt) = dev.cast::<ID3D10Multithread>() {
         let _ = mt.SetMultithreadProtected(true);
@@ -157,6 +158,14 @@ fn media_type(sub: &GUID, w: u32, h: u32, fps: u32, kbps: u32, profile: Option<u
         }
         Ok(t)
     }
+}
+
+/// A VARIANT holding a number or a yes/no, for encoder settings.
+fn var_u32(v: u32) -> VARIANT {
+    VARIANT { Anonymous: VARIANT_0 { Anonymous: ManuallyDrop::new(VARIANT_0_0 { vt: VT_UI4, wReserved1: 0, wReserved2: 0, wReserved3: 0, Anonymous: VARIANT_0_0_0 { ulVal: v } }) } }
+}
+fn var_bool(v: bool) -> VARIANT {
+    VARIANT { Anonymous: VARIANT_0 { Anonymous: ManuallyDrop::new(VARIANT_0_0 { vt: VT_BOOL, wReserved1: 0, wReserved2: 0, wReserved3: 0, Anonymous: VARIANT_0_0_0 { boolVal: if v { VARIANT_TRUE } else { VARIANT_FALSE } } }) } }
 }
 
 fn set(codec: &ICodecAPI, key: &GUID, v: VARIANT) {
@@ -225,12 +234,12 @@ impl Mf {
             mft.SetInputType(0, &t, 0).map_err(|e| fail("input type", e))?;
             let codec = mft.cast::<ICodecAPI>().ok();
             if let Some(c) = &codec {
-                set(c, &CODECAPI_AVLowLatencyMode, VARIANT::from(true));
-                set(c, &CODECAPI_AVEncCommonRateControlMode, VARIANT::from(eAVEncCommonRateControlMode_CBR.0 as u32));
-                set(c, &CODECAPI_AVEncCommonMeanBitRate, VARIANT::from(kbps * 1000));
-                set(c, &CODECAPI_AVEncMPVGOPSize, VARIANT::from(fps * 5));
-                set(c, &CODECAPI_AVEncMPVDefaultBPictureCount, VARIANT::from(0u32));
-                set(c, &CODECAPI_AVEncCommonQualityVsSpeed, VARIANT::from(0u32)); // fastest
+                set(c, &CODECAPI_AVLowLatencyMode, var_bool(true));
+                set(c, &CODECAPI_AVEncCommonRateControlMode, var_u32(eAVEncCommonRateControlMode_CBR.0 as u32));
+                set(c, &CODECAPI_AVEncCommonMeanBitRate, var_u32(kbps * 1000));
+                set(c, &CODECAPI_AVEncMPVGOPSize, var_u32(fps * 5));
+                set(c, &CODECAPI_AVEncMPVDefaultBPictureCount, var_u32(0u32));
+                set(c, &CODECAPI_AVEncCommonQualityVsSpeed, var_u32(0u32)); // fastest
             }
             let info = mft.GetOutputStreamInfo(0).map_err(|e| fail("stream info", e))?;
             let makes_samples = info.dwFlags & (MFT_OUTPUT_STREAM_PROVIDES_SAMPLES.0 as u32 | MFT_OUTPUT_STREAM_CAN_PROVIDE_SAMPLES.0 as u32) != 0;
@@ -347,7 +356,7 @@ impl VideoEncoder for Mf {
             self.pump(true, &mut out, Duration::from_millis(500))?;
             if keyframe {
                 if let Some(c) = &self.codec {
-                    set(c, &CODECAPI_AVEncVideoForceKeyFrame, VARIANT::from(1u32));
+                    set(c, &CODECAPI_AVEncVideoForceKeyFrame, var_u32(1u32));
                 }
             }
             let mut nv12 = std::mem::take(&mut self.nv12);
@@ -379,7 +388,7 @@ impl VideoEncoder for Mf {
 
     fn set_kbps(&mut self, kbps: u32) -> bool {
         match &self.codec {
-            Some(c) => unsafe { c.SetValue(&CODECAPI_AVEncCommonMeanBitRate, &VARIANT::from(kbps * 1000)).is_ok() },
+            Some(c) => unsafe { c.SetValue(&CODECAPI_AVEncCommonMeanBitRate, &var_u32(kbps * 1000)).is_ok() },
             None => false,
         }
     }

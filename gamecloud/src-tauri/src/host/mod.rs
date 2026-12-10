@@ -771,7 +771,7 @@ impl Host {
                         }
                     }
                     if rebuild {
-                        enc = None; // release the old encoder (and its GPU session) first
+                        drop(enc.take()); // release the old encoder (and its GPU session) first
                         enc = match encode::open(ow, oh, fps, kbps) {
                             Ok(e) => Some(e),
                             Err(err) => {
