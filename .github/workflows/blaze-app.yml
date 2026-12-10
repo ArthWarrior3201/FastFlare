@@ -190,7 +190,9 @@ jobs:
 
   publish:
     needs: [desktop, android, ios]
-    if: ${{ !cancelled() && needs.desktop.result == 'success' }}
+    # Publish whatever built, as long as Windows and Linux (the end-to-end tested build) did: when
+    # GitHub has no Mac machine free, the previous Mac files stay until the next build.
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -205,6 +207,13 @@ jobs:
         run: |
           set -e
           mkdir -p docs/downloads/blaze
+          ls -la dl || true
+          for must in Blaze-Setup.exe blaze_amd64.deb; do
+            [ -f "dl/$must" ] || { echo "::error::$must did not build; not publishing"; exit 1; }
+          done
+          for f in Blaze.dmg Blaze-mac.app.zip Blaze.apk Blaze.ipa; do
+            [ -f "dl/$f" ] || echo "::warning::$f did not build this time; keeping the previous copy"
+          done
           rm -f dl/*.idsig docs/downloads/blaze/*.idsig
           cp dl/* docs/downloads/blaze/
           cd docs/downloads/blaze
