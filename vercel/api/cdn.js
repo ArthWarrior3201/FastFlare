@@ -5,13 +5,14 @@
 // the encrypted parts on GitHub or the server. The function fetches them, decrypts and
 // verifies every segment here, and streams the file. The key is never stored anywhere.
 //
-// Same URLs as the server:  /cdn/BUNDLE?key=KEY   /cdn/BUNDLE/file.png?key=KEY   ?files=a,b   ?list=1
+// Same URLs as the server:  /cdn/BUNDLE   /cdn/BUNDLE/file.png   ?files=a,b   ?list=1
+// The key must come with the request: an X-FF-Key header, or a "key" field in a POSTed form (how
+// browsers download). Without the matching key the answer is 403; a key in the address is ignored.
 export const config = { runtime: 'edge' };
 
 const env = (k, d) => globalThis.process?.env?.[k] || d;
 const origin = () => env('FF_ORIGIN', 'https://129-225-87-247.sslip.io').replace(/\/$/, '');
 const edgeMax = () => Number(env('FF_EDGE_MAX_MB', 2048)) * 1048576; // larger downloads go straight to the server
-const EDGE_CACHE_MAX = 10 * 1048576; // small files are cached on Vercel's CDN when the key is in the URL
 
 const SEGMENT = 1048576;
 const TAG = 16;
@@ -38,8 +39,8 @@ const NEVER_INLINE = /^(text\/html|image\/svg\+xml|text\/javascript|application\
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Methods': 'GET, HEAD, OPTIONS',
-  'Access-Control-Allow-Headers': 'Range, X-FF-Key',
+  'Access-Control-Allow-Methods': 'GET, HEAD, POST, OPTIONS',
+  'Access-Control-Allow-Headers': 'Range, X-FF-Key, Content-Type',
   'Access-Control-Expose-Headers': 'Content-Range, Content-Disposition, Content-Length, Accept-Ranges',
 };
 const json = (status, obj, extra = {}) =>
@@ -255,9 +256,18 @@ async function respond(status, headers, iter, head) {
 
 export default async function handler(req) {
   if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
-  if (req.method !== 'GET' && req.method !== 'HEAD') return json(405, { error: 'method_not_allowed' });
+  if (req.method !== 'GET' && req.method !== 'HEAD' && req.method !== 'POST') return json(405, { error: 'method_not_allowed' });
   const url = new URL(req.url);
-  const q = url.searchParams;
+  const q = new URLSearchParams(url.searchParams);
+  q.delete('key'); // never accepted from the address
+  // A browser form posts the key (and may post the other options); it always saves the file.
+  let form = null;
+  if (req.method === 'POST') {
+    const text = (await req.text().catch(() => '')).slice(0, 8192);
+    form = /json/.test(req.headers.get('content-type') || '') ? (() => { try { return JSON.parse(text) || {}; } catch { return {}; } })() : Object.fromEntries(new URLSearchParams(text));
+    for (const k of ['files', 'zip', 'list', 'route', 'download']) if (typeof form[k] === 'string') q.set(k, form[k]);
+    if (!q.has('download')) q.set('download', '1');
+  }
   const rest = (q.get('p') ?? url.pathname.replace(/^\/(api\/)?cdn\/?/, '')).split('/').filter(Boolean).map((s) => {
     try {
       return decodeURIComponent(s);
@@ -268,7 +278,7 @@ export default async function handler(req) {
   const [bundle, ...nameParts] = rest;
   if (!ID_RE.test(bundle || '')) return json(404, { error: 'not_found' });
   const name = nameParts.join('/') || null;
-  const keyText = req.headers.get('x-ff-key') || q.get('key') || '';
+  const keyText = req.headers.get('x-ff-key') || (form && typeof form.key === 'string' ? form.key : '') || '';
   const raw = parseKey(keyText);
   if (!raw) return json(403, { error: 'invalid_key' });
 
@@ -300,7 +310,7 @@ export default async function handler(req) {
     total,
     single,
     span,
-    html: /text\/html/.test(req.headers.get('accept') || '') && !!q.get('key'),
+    html: !!form && /text\/html/.test(req.headers.get('accept') || ''),
     smallMax: Number(env('FF_ROUTE_SMALL_MB', 25)) * 1048576,
     xlMin: Number(env('FF_ROUTE_XL_MB', 500)) * 1048576,
   });
@@ -314,14 +324,23 @@ export default async function handler(req) {
     return new Response(null, { status: 307, headers: { ...CORS, 'Cache-Control': 'no-store', Location: `${ORIGIN}${path}?${qs}` } });
   }
   if (route === 'chunked') {
+    // The parallel downloader page, with the key handed to it inside the page (never in an address).
     qs.set('route', 'native');
     qs.set('download', '1');
     const f = selected[0];
-    const h = new URLSearchParams({ b: bundle, f: f.name, s: String(f.size), k: q.get('key'), src: url.origin, native: `${ORIGIN}${path}?${qs}` });
-    return new Response(null, { status: 307, headers: { ...CORS, 'Cache-Control': 'no-store', Location: `${url.origin}/get.html#${h}` } });
+    const cfg = { b: bundle, f: f.name, s: f.size, k: keyText, src: url.origin, native: `${ORIGIN}${path}?${qs}` };
+    const page = await fetch(`${url.origin}/get.html`).then((r) => (r.ok ? r.text() : null)).catch(() => null);
+    if (page) {
+      const inject = `<script>window.FF_GET=${JSON.stringify(cfg).replace(/</g, '\\u003c')};</script>`;
+      return new Response(page.replace('<script>', inject + '<script>'), { status: 200, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' } });
+    }
+    route = 'native';
+  }
+  if (route === 'native') {
+    qs.set('route', 'native');
+    return new Response(null, { status: 307, headers: { ...CORS, 'Cache-Control': 'no-store', Location: `${ORIGIN}${path}?${qs}` } });
   }
 
-  const keyInUrl = !req.headers.get('x-ff-key');
   const base = { ...CORS, 'X-Content-Type-Options': 'nosniff', 'X-FastFlare-Edge': '1' };
   const head = req.method === 'HEAD';
 
@@ -346,7 +365,7 @@ export default async function handler(req) {
     h['Content-Type'] = f.type;
     h['Content-Length'] = String(f.size === 0 ? 0 : end - start + 1);
     h['Content-Disposition'] = `${inline ? 'inline' : 'attachment'}; filename="${fname.replace(/[^\x20-\x7e]|"/g, '_')}"; filename*=UTF-8''${encodeURIComponent(fname)}`;
-    h['Cache-Control'] = keyInUrl && status === 200 && f.size <= EDGE_CACHE_MAX ? 'public, max-age=3600, s-maxage=86400' : 'private, max-age=3600';
+    h['Cache-Control'] = 'private, no-store';
     const key = await fileKey(raw, bundle, f.id);
     return respond(status, h, decryptRange(key, f, start, end), head);
   }

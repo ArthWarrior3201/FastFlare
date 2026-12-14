@@ -75,12 +75,14 @@
   <h2>Download API</h2>
   <table>
     <tr><th>Request</th><th>Returns</th></tr>
-    <tr><td><code>GET /cdn/ID?key=KEY</code></td><td>Every file in the upload: a single file as itself, several as a <code>.zip</code>.</td></tr>
-    <tr><td><code>GET /cdn/ID/NAME?key=KEY</code></td><td>One file, with <code>Range</code> support for resuming and seeking.</td></tr>
-    <tr><td><code>GET /cdn/ID?key=KEY&amp;files=a.png,b.css</code></td><td>Only the listed files.</td></tr>
-    <tr><td><code>GET /cdn/ID?key=KEY&amp;list=1</code></td><td>The file list as JSON.</td></tr>
+    <tr><td><code>GET /cdn/ID</code> with <code>X-FF-Key</code></td><td>Every file in the upload: a single file as itself, several as a <code>.zip</code>.</td></tr>
+    <tr><td><code>GET /cdn/ID/NAME</code> with <code>X-FF-Key</code></td><td>One file, with <code>Range</code> support for resuming and seeking.</td></tr>
+    <tr><td><code>GET /cdn/ID?files=a.png,b.css</code> with <code>X-FF-Key</code></td><td>Only the listed files.</td></tr>
+    <tr><td><code>GET /cdn/ID?list=1</code> with <code>X-FF-Key</code></td><td>The file list as JSON.</td></tr>
+    <tr><td><code>POST /cdn/ID[/NAME]</code>, form field <code>key</code></td><td>The same, for browsers: a form posts the key and the file downloads.</td></tr>
   </table>
-  <p>The key can also be sent as an <code>X-FF-Key</code> header, which keeps it out of URLs and logs.</p>
+  <p>Every download must send the upload's key <b>with the request</b>: as an <code>X-FF-Key</code> header, or as a <code>key</code> field in a posted form. The link alone downloads nothing, and a key placed in the address is ignored. Without the matching key the server answers <code>403 Forbidden</code>.</p>
+<pre><code>curl -H "X-FF-Key: ffk_YOUR_KEY" -o files.zip "https://YOUR-SERVER/cdn/ID"</code></pre>
   <h2>Owner API</h2>
   <table>
     <tr><th>Request</th><th>What it does</th></tr>
@@ -99,7 +101,7 @@
   <h2>Settings</h2>
   <table>
     <tr><th>Setting</th><th>Default</th><th>Meaning</th></tr>
-    <tr><td><code>FF_CDN_SMALL_MB</code></td><td>5</td><td>Files up to this size stay on your server; Vercel caches them at the edge.</td></tr>
+    <tr><td><code>FF_CDN_SMALL_MB</code></td><td>5</td><td>Files up to this size stay on your server and are delivered from Vercel's edge.</td></tr>
     <tr><td><code>FF_CDN_GITHUB_MAX_MB</code></td><td>1024</td><td>Files above the small size and up to this go to GitHub; larger ones to your server.</td></tr>
     <tr><td><code>FF_CDN_GITHUB_MB</code>, <code>FF_CDN_VM_MB</code></td><td>4500, 20480</td><td>Space each store may use. When one is full, automatic uploads go to the next.</td></tr>
     <tr><td><code>FF_CDN_MAX_MB</code></td><td>4096</td><td>Largest single upload by the owner.</td></tr>
@@ -112,7 +114,6 @@
   <ul>
     <li>GitHub asks that repositories stay under 5 GB. Deleting a file removes it from the <code>cdn</code> branch, but it stays in the branch history and still counts. Cloning the repository normally also fetches this branch: use <code>git clone --single-branch</code> for the code only.</li>
     <li>Vercel's free plan includes 100 GB of downloads a month, and an edge response can stream for up to 300 seconds, which is why large files go in chunks. Files stored on your server still travel from it to the edge, so for the fastest chunked downloads keep large files on GitHub.</li>
-    <li>Small single files opened by a <code>?key=</code> link are cached on Vercel's network for a day, so repeat downloads do not touch your server at all.</li>
   </ul>
 </main>
 <footer>FastFlare</footer>

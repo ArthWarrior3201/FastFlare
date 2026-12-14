@@ -540,41 +540,50 @@ test('CDN: upload to the server and GitHub, download with the key, ranges, zip, 
 
     const get = (p, headers = {}) => fetch(env.base + p, { headers });
     assert.equal((await get(`/cdn/${bundle}/logo.png`)).status, 403, 'no key, no file');
-    assert.equal((await get(`/cdn/${bundle}/logo.png?key=ffk_${'B'.repeat(43)}`)).status, 403, 'wrong key');
-    assert.equal((await get(`/cdn/AAAAAAAAAAAAAAAA?key=${key}`)).status, 404);
+    assert.equal((await get(`/cdn/${bundle}`)).status, 403, 'opening the link alone gives nothing');
+    assert.equal((await get(`/cdn/${bundle}/logo.png?key=${key}`)).status, 403, 'a key in the address is not accepted');
+    // A browser form posting the key gets the file as a download; a wrong posted key gets 403.
+    const form = (p, k) => fetch(env.base + p, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ key: k }).toString() });
+    let fr = await form(`/cdn/${bundle}/logo.png`, key);
+    assert.equal(fr.status, 200);
+    assert.match(fr.headers.get('content-disposition'), /^attachment/);
+    assert.ok(Buffer.from(await fr.arrayBuffer()).equals(logo));
+    assert.equal((await form(`/cdn/${bundle}/logo.png`, `ffk_${'B'.repeat(43)}`)).status, 403, 'wrong posted key');
+    assert.equal((await get(`/cdn/${bundle}/logo.png`, { 'X-FF-Key': `ffk_${'B'.repeat(43)}` })).status, 403, 'wrong key');
+    assert.equal((await get(`/cdn/AAAAAAAAAAAAAAAA`, { 'X-FF-Key': key })).status, 404);
 
-    let res = await get(`/cdn/${bundle}/logo.png?key=${key}`);
+    let res = await get(`/cdn/${bundle}/logo.png`, { 'X-FF-Key': key });
     assert.equal(res.status, 200);
     assert.equal(res.headers.get('content-type'), 'image/png');
     assert.ok(Buffer.from(await res.arrayBuffer()).equals(logo));
     res = await get(`/cdn/${bundle}/app/setup.bin`, { 'X-FF-Key': key });
     assert.ok(Buffer.from(await res.arrayBuffer()).equals(mid), 'key in a header works too');
-    res = await get(`/cdn/${bundle}/main.iso?key=${key}`, { Range: 'bytes=46137300-46137400' });
+    res = await get(`/cdn/${bundle}/main.iso`, { 'X-FF-Key': key,  Range: 'bytes=46137300-46137400' });
     assert.equal(res.status, 206);
     assert.ok(Buffer.from(await res.arrayBuffer()).equals(big.subarray(46137300, 46137401)), 'range across a part boundary');
 
-    const list = await (await get(`/cdn/${bundle}?key=${key}&list=1`)).json();
+    const list = await (await get(`/cdn/${bundle}?list=1`, { 'X-FF-Key': key })).json();
     assert.deepEqual(list.files.map((f) => f.name).sort(), ['app/setup.bin', 'logo.png', 'main.iso']);
 
-    res = await get(`/cdn/${bundle}?key=${key}&files=logo.png,app/setup.bin`);
+    res = await get(`/cdn/${bundle}?files=logo.png,app/setup.bin`, { 'X-FF-Key': key });
     assert.equal(res.headers.get('content-type'), 'application/zip');
     const zbuf = Buffer.from(await res.arrayBuffer());
     assert.equal(Number(res.headers.get('content-length')), zbuf.length);
     const z = readZip(zbuf);
     assert.ok(z['logo.png'].data.equals(logo) && z['app/setup.bin'].data.equals(mid));
-    const all = readZip(Buffer.from(await (await get(`/cdn/${bundle}?key=${key}`)).arrayBuffer()));
+    const all = readZip(Buffer.from(await (await get(`/cdn/${bundle}`, { 'X-FF-Key': key })).arrayBuffer()));
     assert.ok(all['main.iso'].data.equals(big), 'no selection = every file');
 
     const gets = env.cloud.calls.rawGet;
-    await (await get(`/cdn/${bundle}/app/setup.bin?key=${key}`)).arrayBuffer();
+    await (await get(`/cdn/${bundle}/app/setup.bin`, { 'X-FF-Key': key })).arrayBuffer();
     assert.equal(env.cloud.calls.rawGet, gets, 'repeat downloads come from the VM cache');
 
     const d = await (await fetch(`${env.base}/cdn/upload?name=fresh.txt&done=1&tier=github`, { method: 'PUT', headers: { Authorization: 'Bearer owner-token' }, body: 'tamper me' })).json();
     env.cloud.tamperGithub(d.bundle + '/');
-    assert.equal((await get(`/cdn/${d.bundle}/fresh.txt?key=${d.key}`)).status, 502, 'altered storage is detected');
+    assert.equal((await get(`/cdn/${d.bundle}/fresh.txt`, { 'X-FF-Key': d.key })).status, 502, 'altered storage is detected');
 
     await env.restart();
-    res = await get(`/cdn/${bundle}/app/setup.bin?key=${key}`);
+    res = await get(`/cdn/${bundle}/app/setup.bin`, { 'X-FF-Key': key });
     assert.ok(Buffer.from(await res.arrayBuffer()).equals(mid), 'survives a restart');
     const st = await (await get('/cdn/status', { Authorization: 'Bearer owner-token' })).json();
     assert.ok(st.tiers.github.usedBytes > mid.length && st.tiers.vm.usedBytes > big.length);
@@ -582,9 +591,9 @@ test('CDN: upload to the server and GitHub, download with the key, ranges, zip, 
     const del = await fetch(`${env.base}/cdn/${bundle}/app/setup.bin`, { method: 'DELETE', headers: { Authorization: 'Bearer owner-token' } });
     assert.equal(del.status, 200);
     assert.equal(env.cloud.ghFiles().filter((f) => f.startsWith(bundle)).length, 0, 'GitHub parts removed from the branch');
-    assert.equal((await get(`/cdn/${bundle}/app/setup.bin?key=${key}`)).status, 404);
+    assert.equal((await get(`/cdn/${bundle}/app/setup.bin`, { 'X-FF-Key': key })).status, 404);
     await fetch(`${env.base}/cdn/${bundle}`, { method: 'DELETE', headers: { Authorization: 'Bearer owner-token' } });
-    assert.equal((await get(`/cdn/${bundle}?key=${key}&list=1`)).status, 404);
+    assert.equal((await get(`/cdn/${bundle}?list=1`, { 'X-FF-Key': key })).status, 404);
     assert.ok(!env.cloud.ghFiles().some((k) => k.startsWith(bundle)), 'GitHub parts removed');
   });
 });
@@ -602,11 +611,19 @@ test('CDN edge function: decrypts at the edge from direct GitHub links, ranges, 
     await put('dl/setup.bin', mid, `&bundle=${a.bundle}`, { 'X-FF-Key': a.key });
     await put('main.iso', big, `&bundle=${a.bundle}&tier=vm`, { 'X-FF-Key': a.key });
     const call = (p, headers = {}) => edge(new Request('https://edge.example' + p, { headers }));
+    assert.equal((await call(`/cdn/${a.bundle}`)).status, 403, 'edge: the link alone gives nothing');
+    assert.equal((await call(`/cdn/${a.bundle}/logo.png?key=${a.key}`)).status, 403, 'edge: a key in the address is not accepted');
+    const post = (p, k) => edge(new Request('https://edge.example' + p, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ key: k }).toString() }));
+    assert.equal((await post(`/cdn/${a.bundle}/logo.png`, `ffk_${'D'.repeat(43)}`)).status, 403, 'edge: wrong posted key');
+    const pr = await post(`/cdn/${a.bundle}/logo.png`, a.key);
+    assert.equal(pr.status, 200, 'edge: a posted key downloads');
+    assert.match(pr.headers.get('content-disposition'), /^attachment/);
+    assert.ok(Buffer.from(await pr.arrayBuffer()).equals(logo));
 
-    let r = await call(`/cdn/${a.bundle}/logo.png?key=${a.key}`);
+    let r = await call(`/cdn/${a.bundle}/logo.png`, { 'X-FF-Key': a.key });
     assert.equal(r.status, 200);
     assert.equal(r.headers.get('x-fastflare-edge'), '1');
-    assert.match(r.headers.get('cache-control'), /s-maxage/, 'small files are cached at the edge');
+    assert.match(r.headers.get('cache-control'), /no-store/, 'nothing is cached where a request without the key could reach it');
     assert.ok(Buffer.from(await r.arrayBuffer()).equals(logo));
 
     const raws = env.cloud.calls.rawGet;
@@ -615,26 +632,26 @@ test('CDN edge function: decrypts at the edge from direct GitHub links, ranges, 
     assert.ok(Buffer.from(await r.arrayBuffer()).equals(mid.subarray(1048570, 1048591)));
     assert.ok(env.cloud.calls.rawGet > raws, 'the edge read GitHub directly');
 
-    r = await call(`/cdn/${a.bundle}/main.iso?key=${a.key}`, { Range: 'bytes=46137300-46137400' });
+    r = await call(`/cdn/${a.bundle}/main.iso`, { 'X-FF-Key': a.key, Range: 'bytes=46137300-46137400' });
     assert.ok(Buffer.from(await r.arrayBuffer()).equals(big.subarray(46137300, 46137401)), 'server-stored parts via signed links');
 
-    r = await call(`/cdn/${a.bundle}?key=${a.key}&files=logo.png,dl/setup.bin`);
+    r = await call(`/cdn/${a.bundle}?files=logo.png,dl/setup.bin`, { 'X-FF-Key': a.key });
     const z = readZip(Buffer.from(await r.arrayBuffer()));
     assert.ok(z['logo.png'].data.equals(logo) && z['dl/setup.bin'].data.equals(mid));
 
-    const list = await (await call(`/cdn/${a.bundle}?key=${a.key}&list=1`)).json();
+    const list = await (await call(`/cdn/${a.bundle}?list=1`, { 'X-FF-Key': a.key })).json();
     assert.equal(list.files.length, 3);
-    assert.equal((await call(`/cdn/${a.bundle}/logo.png?key=ffk_${'C'.repeat(43)}`)).status, 403);
+    assert.equal((await call(`/cdn/${a.bundle}/logo.png`, { 'X-FF-Key': `ffk_${'C'.repeat(43)}` })).status, 403);
     assert.equal((await call(`/cdn/${a.bundle}/logo.png`)).status, 403);
-    assert.equal((await call(`/cdn/${a.bundle}/nope.png?key=${a.key}`)).status, 404);
+    assert.equal((await call(`/cdn/${a.bundle}/nope.png`, { 'X-FF-Key': a.key })).status, 404);
 
-    r = await call(`/cdn/${a.bundle}/main.iso?key=${a.key}`);
+    r = await call(`/cdn/${a.bundle}/main.iso`, { 'X-FF-Key': a.key });
     assert.equal(r.status, 307, 'normal-size files are sent to the server');
-    assert.equal(r.headers.get('location'), `${env.base}/cdn/${a.bundle}/main.iso?key=${a.key}&route=native`);
+    assert.equal(r.headers.get('location'), `${env.base}/cdn/${a.bundle}/main.iso?route=native`);
 
     const t = await put('t.txt', 'tamper', '&done=1&tier=github');
     env.cloud.tamperGithub(t.bundle + '/');
-    assert.equal((await call(`/cdn/${t.bundle}/t.txt?key=${t.key}`)).status, 502, 'altered parts are refused at the edge');
+    assert.equal((await call(`/cdn/${t.bundle}/t.txt`, { 'X-FF-Key': t.key })).status, 502, 'altered parts are refused at the edge');
     assert.equal((await fetch(`${env.base}/cdn/part/${a.bundle}/x/0?exp=${Date.now() + 1e5}&sig=bad`)).status, 403, 'part links must be signed');
     delete process.env.FF_ORIGIN;
   });
@@ -659,42 +676,51 @@ test('CDN smart routing: small to the edge, normal from the server, extra-large 
       const vm = (p, h = {}) => fetch(env.base + p, { headers: h, redirect: 'manual' });
 
       // Server side
-      let r = await vm(`/cdn/${a.bundle}/logo.png?key=${a.key}`);
+      let r = await vm(`/cdn/${a.bundle}/logo.png`, { 'X-FF-Key': a.key });
       assert.equal(r.status, 307);
-      assert.equal(r.headers.get('location'), `https://edge.example/cdn/${a.bundle}/logo.png?key=${a.key}&route=edge`);
-      r = await vm(`/cdn/${a.bundle}/mid.bin?key=${a.key}`, HTML);
+      assert.equal(r.headers.get('location'), `https://edge.example/cdn/${a.bundle}/logo.png?route=edge`);
+      r = await vm(`/cdn/${a.bundle}/mid.bin`, { 'X-FF-Key': a.key, ...HTML });
       assert.equal(r.status, 200, 'normal files stream from the server');
       assert.ok(Buffer.from(await r.arrayBuffer()).equals(mid));
-      r = await vm(`/cdn/${a.bundle}/big.bin?key=${a.key}`, HTML);
-      assert.equal(r.status, 307);
-      const loc = new URL(r.headers.get('location'));
-      assert.equal(loc.origin + loc.pathname, 'https://edge.example/get.html');
-      const hp = new URLSearchParams(loc.hash.slice(1));
-      assert.equal(hp.get('f'), 'big.bin');
-      assert.equal(Number(hp.get('s')), big.length);
-      assert.equal(hp.get('src'), 'https://edge.example');
-      assert.match(hp.get('native'), /route=native&download=1$/);
-      r = await vm(`/cdn/${a.bundle}/big.bin?key=${a.key}`);
+      r = await vm(`/cdn/${a.bundle}/big.bin`, { 'X-FF-Key': a.key, ...HTML });
+      assert.equal(r.status, 200, 'the server streams extra-large files itself (the edge serves the downloader page)');
+      await r.arrayBuffer();
+      r = await vm(`/cdn/${a.bundle}/big.bin`, { 'X-FF-Key': a.key });
       assert.equal(r.status, 200, 'tools that are not browsers get the file directly');
       await r.arrayBuffer();
-      r = await vm(`/cdn/${a.bundle}/big.bin?key=${a.key}`, { Range: 'bytes=10-99', ...HTML });
+      r = await vm(`/cdn/${a.bundle}/big.bin`, { 'X-FF-Key': a.key, Range: 'bytes=10-99', ...HTML });
       assert.equal(r.status, 206, 'a chunk is served where it is asked');
       assert.ok(Buffer.from(await r.arrayBuffer()).equals(big.subarray(10, 100)));
-      r = await vm(`/cdn/${a.bundle}/logo.png?key=${a.key}&route=native`);
+      r = await vm(`/cdn/${a.bundle}/logo.png?route=native`, { 'X-FF-Key': a.key });
       assert.equal(r.status, 200, 'route=native is honoured (no redirect loop)');
       assert.ok(Buffer.from(await r.arrayBuffer()).equals(logo));
 
       // Edge side
       const call = (p, headers = {}) => edge(new Request('https://edge.example' + p, { headers }));
-      r = await call(`/cdn/${a.bundle}/logo.png?key=${a.key}&route=edge`);
+      r = await call(`/cdn/${a.bundle}/logo.png?route=edge`, { 'X-FF-Key': a.key });
       assert.equal(r.status, 200);
       assert.ok(Buffer.from(await r.arrayBuffer()).equals(logo));
-      r = await call(`/cdn/${a.bundle}/mid.bin?key=${a.key}`, HTML);
+      r = await call(`/cdn/${a.bundle}/mid.bin`, { 'X-FF-Key': a.key, ...HTML });
       assert.equal(r.status, 307);
-      assert.equal(r.headers.get('location'), `${env.base}/cdn/${a.bundle}/mid.bin?key=${a.key}&route=native`);
-      r = await call(`/cdn/${a.bundle}/big.bin?key=${a.key}`, HTML);
-      assert.equal(r.status, 307);
-      assert.match(r.headers.get('location'), /^https:\/\/edge\.example\/get\.html#/);
+      assert.equal(r.headers.get('location'), `${env.base}/cdn/${a.bundle}/mid.bin?route=native`);
+      // A browser posting the key for an extra-large file gets the parallel downloader page, with the
+      // key inside the page and never in an address.
+      const pageFetch = globalThis.fetch;
+      globalThis.fetch = (u, o) => (String(u) === 'https://edge.example/get.html' ? Promise.resolve(new Response(fs.readFileSync('vercel/get.html', 'utf8'))) : pageFetch(u, o));
+      try {
+        r = await edge(new Request(`https://edge.example/cdn/${a.bundle}/big.bin`, { method: 'POST', headers: { ...HTML, 'Content-Type': 'application/x-www-form-urlencoded' }, body: `key=${a.key}` }));
+      } finally {
+        globalThis.fetch = pageFetch;
+      }
+      assert.equal(r.status, 200);
+      const pageHtml = await r.text();
+      const cfg = JSON.parse(pageHtml.match(/window\.FF_GET=(\{.*?\});<\/script>/)[1]);
+      assert.equal(cfg.k, a.key);
+      assert.equal(cfg.f, 'big.bin');
+      assert.equal(cfg.s, big.length);
+      assert.match(cfg.native, /route=native/);
+      assert.match(cfg.native, /download=1/);
+      assert.ok(!cfg.native.includes(a.key), 'the key is not in any address');
       // What the chunked downloader does: parallel Range requests with the key in a header.
       const parts = await Promise.all([0, 1, 2, 3, 4, 5, 6].map(async (i) => {
         const x = await call(`/cdn/${a.bundle}/big.bin`, { 'X-FF-Key': a.key, Range: `bytes=${i * 1048576}-${(i + 1) * 1048576 - 1}` });
@@ -745,7 +771,7 @@ test('CDN public uploads: human check instead of a token, key only at the end, l
     const fin = await (await fetch(`${env.base}/cdn/finish`, { method: 'POST', headers: { 'X-FF-Ticket': first.ticket } })).json();
     assert.match(fin.key, /^ffk_/);
     assert.deepEqual(fin.files.map((f) => f.name).sort(), ['a.txt', 'b.txt']);
-    const got = await fetch(`${env.base}/cdn/${fin.bundle}/b.txt?key=${fin.key}`);
+    const got = await fetch(`${env.base}/cdn/${fin.bundle}/b.txt`, { headers: { 'X-FF-Key': fin.key } });
     assert.equal(await got.text(), 'second file');
 
     assert.equal((await up('d.txt', 'x', { 'X-FF-Ticket': first.ticket })).status, 429, 'daily file limit per network');

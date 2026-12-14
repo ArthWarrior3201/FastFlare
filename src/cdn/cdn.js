@@ -2,23 +2,26 @@
 //
 //   PUT    /cdn/upload?name=logo.png[&bundle=ID][&tier=auto|vm|github]
 //          Authorization: Bearer FF_CDN_TOKEN   (+ X-FF-Key when adding to an existing bundle)
-//   GET    /cdn/ID?key=KEY                      every file (one file as itself, several as a .zip)
-//   GET    /cdn/ID?key=KEY&files=a.png,b.css    just those files
-//   GET    /cdn/ID/logo.png?key=KEY             one file (supports Range for resuming)
-//   GET    /cdn/ID?key=KEY&list=1               file list as JSON
+//   GET    /cdn/ID                              every file (one file as itself, several as a .zip)
+//   GET    /cdn/ID?files=a.png,b.css            just those files
+//   GET    /cdn/ID/logo.png                     one file (supports Range for resuming)
+//   GET    /cdn/ID?list=1                       file list as JSON
+//   POST   /cdn/ID[/name]   form field key=KEY  the same, for browsers (a form posts the key)
 //   DELETE /cdn/ID[/name]                       Authorization: Bearer FF_CDN_TOKEN
 //   GET    /cdn/status, /cdn/bundles            Authorization: Bearer FF_CDN_TOKEN
 //
-// The key can also be sent as an X-FF-Key header instead of ?key=.
+// Every download must carry the bundle's key with the request: an X-FF-Key header, or a "key" field
+// in a POSTed form. A link alone never downloads anything, and a key in the address is ignored: a
+// request without the matching key gets 403 Forbidden.
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { Readable, pipeline } from 'node:stream';
-import { httpError, send, CORS, clientIp, coarseIp } from '../util.js';
+import { httpError, send, CORS, clientIp, coarseIp, readBody } from '../util.js';
 import * as F from './format.js';
 import { localStore, githubStore, partCache } from './stores.js';
-import { pickRoute, rangeSpan, chunkedPageUrl } from './route.js';
+import { pickRoute, rangeSpan } from './route.js';
 
 const MB = 1024 * 1024;
 const ID_RE = /^[A-Za-z0-9_-]{16}$/;
@@ -193,7 +196,7 @@ export function createCdn({ config, log = () => {}, fetchImpl = fetch, verifyHum
     } else if (bundleId) {
       const b = await loadBundle(String(bundleId));
       if (!b) throw httpError(404, 'bundle_not_found');
-      keyRaw = F.parseKey(String(req.headers['x-ff-key'] || q.get('key') || ''));
+      keyRaw = F.parseKey(String(req.headers['x-ff-key'] || ''));
       if (!F.keyMatches(keyRaw, b.keyCheck)) throw httpError(403, 'invalid_key');
     } else {
       const k = F.newKey();
@@ -367,12 +370,19 @@ export function createCdn({ config, log = () => {}, fetchImpl = fetch, verifyHum
     });
   }
 
-  async function download(req, res, url, bundleId, name) {
+  async function download(req, res, url, bundleId, name, form = null) {
     const b = await loadBundle(bundleId);
     if (!b) throw httpError(404, 'not_found');
-    const keyRaw = F.parseKey(String(req.headers['x-ff-key'] || url.searchParams.get('key') || ''));
+    // The key comes with the request (header, or the posted form), never from the address.
+    const keyRaw = F.parseKey(String(req.headers['x-ff-key'] || (form && form.key) || ''));
     if (!F.keyMatches(keyRaw, b.keyCheck)) throw httpError(403, 'invalid_key');
-    const q = url.searchParams;
+    const q = new URLSearchParams(url.searchParams);
+    q.delete('key');
+    if (form) {
+      // A browser form: its other fields work like the address options, and it saves the file.
+      for (const k of ['files', 'zip', 'list', 'route', 'download']) if (typeof form[k] === 'string') q.set(k, form[k]);
+      if (!q.has('download')) q.set('download', '1');
+    }
     const head = req.method === 'HEAD';
     const base = { ...CORS, 'Cache-Control': 'private, max-age=86400', 'X-Content-Type-Options': 'nosniff' };
 
@@ -400,13 +410,13 @@ export function createCdn({ config, log = () => {}, fetchImpl = fetch, verifyHum
     // everything else streamed from here.
     const single = selected.length === 1 && q.get('zip') !== '1';
     const total = selected.reduce((a, f) => a + f.size, 0);
-    const keyInUrl = q.get('key');
     const route = pickRoute({
       asked: q.get('route'),
       total,
       single,
       span: single ? rangeSpan(req.headers.range, selected[0].size) : null,
-      html: /text\/html/.test(String(req.headers.accept || '')) && !!keyInUrl,
+      // The parallel downloader page is served by the edge (it hands the page the key directly).
+      html: false,
       smallMax: c.routeSmallBytes,
       xlMin: c.routeXlBytes,
       haveEdge: !!c.edgeUrl,
@@ -419,24 +429,6 @@ export function createCdn({ config, log = () => {}, fetchImpl = fetch, verifyHum
       res.writeHead(307, { ...CORS, Location: `${c.edgeUrl}${url.pathname}?${qs}`, 'Cache-Control': 'no-store' });
       return res.end();
     }
-    if (route === 'chunked' && keyInUrl) {
-      const f = selected[0];
-      const qs = new URLSearchParams(q);
-      qs.set('route', 'native');
-      qs.set('download', '1');
-      const loc = chunkedPageUrl({
-        pageBase: c.edgeUrl || origin,
-        chunkBase: c.edgeUrl || origin,
-        nativeUrl: `${origin}${url.pathname}?${qs}`,
-        bundle: b.id,
-        name: f.name,
-        size: f.size,
-        key: keyInUrl,
-      });
-      res.writeHead(307, { ...CORS, Location: loc, 'Cache-Control': 'no-store' });
-      return res.end();
-    }
-
     // One file: send it as itself, with Range support for resuming and video seeking.
     if (single) {
       const f = selected[0];
@@ -606,6 +598,10 @@ export function createCdn({ config, log = () => {}, fetchImpl = fetch, verifyHum
     const name = segs.length > 1 ? cleanName(segs.slice(1).join('/')) : null;
     if (segs.length > 1 && !name) throw httpError(404, 'file_not_found');
     if (req.method === 'GET' || req.method === 'HEAD') return download(req, res, url, first, name);
+    if (req.method === 'POST') {
+      const form = await readBody(req, 8 * 1024);
+      return download(req, res, url, first, name, form && typeof form === 'object' ? form : {});
+    }
     if (req.method === 'DELETE') return remove(req, res, first, name);
     throw httpError(405, 'method_not_allowed');
   }

@@ -11,6 +11,7 @@
   .tool { border: 1px solid var(--line); border-radius: 16px; padding: 22px; margin: 18px 0; background: linear-gradient(180deg, var(--panel2), var(--panel)); }
   .tool .row { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); margin-bottom: 12px; }
   .tool input { width: 100%; box-sizing: border-box; }
+  .tool label { display: grid; gap: 6px; font-size: 14px; color: var(--muted); }
   .drop { border: 2px dashed var(--line); border-radius: 14px; padding: 34px 20px; text-align: center; color: var(--muted); cursor: pointer; margin: 0 0 14px; }
   .drop b { display: block; color: var(--text); font-size: 17px; margin-bottom: 4px; }
   .drop.over { border-color: var(--flare); color: var(--text); }
@@ -41,7 +42,7 @@
 </header>
 <main>
   <h1>Secure File <em>Delivery</em></h1>
-  <p class="lead">Upload your files and get a private link and key. Your files are encrypted, and only people with the key can download them.</p>
+  <p class="lead">Upload your files and get a private link and key. Your files are encrypted, and a download only starts when the right key is sent with it: the link on its own downloads nothing.</p>
 
   <div class="tool">
     <div class="drop" id="drop" tabindex="0" role="button"><b>Drop files here</b>or click to choose. Up to 1 GB per file.</div>
@@ -51,7 +52,7 @@
     <button class="btn" id="u-go" disabled>Upload</button>
     <p class="msg" id="u-msg" role="status"></p>
     <div id="u-out" class="hidden">
-      <div class="note"><strong>Save your key now.</strong> It is shown only once and cannot be recovered. Anyone with the link can download these files.</div>
+      <div class="note"><strong>Save your key now.</strong> You need it, together with the link, to download these files.</div>
       <div class="kv">
         <span>Link</span><code id="o-all"></code><button class="btn ghost" data-copy="o-all">Copy</button>
         <span>Key</span><code id="o-key"></code><button class="btn ghost" data-copy="o-key">Copy</button>
@@ -59,6 +60,17 @@
       </div>
       <button class="btn ghost" id="o-save">Save Key File</button>
     </div>
+  </div>
+  <h2>Download Files</h2>
+  <div class="tool">
+    <form id="d-form" autocomplete="off">
+      <div class="row">
+        <label>Link or upload ID<input id="d-link" placeholder="https://…/cdn/…" required></label>
+        <label>Key<input id="d-key" type="password" placeholder="ffk_…" required></label>
+      </div>
+      <button class="btn" id="d-go" type="submit">Download</button>
+      <p class="msg" id="d-msg" role="status"></p>
+    </form>
   </div>
   <p style="color:var(--muted);font-size:14px">Developers: see the <a href="cdn-hosting.html">API and self-hosting guide</a>.</p>
 </main>
@@ -165,17 +177,43 @@
   function showKey(j) {
     $('o-bundle').textContent = j.bundle;
     $('o-key').textContent = j.key;
-    $('o-all').textContent = EDGE + '/cdn/' + j.bundle + '?key=' + j.key;
+    $('o-all').textContent = EDGE + '/cdn/' + j.bundle;
     $('u-out').classList.remove('hidden');
   }
   $('o-save').onclick = function () {
     var t = 'FastFlare CDN\nLink: ' + $('o-all').textContent + '\nUpload ID: ' + $('o-bundle').textContent + '\nKey: ' + $('o-key').textContent +
-      '\n\nKeep this file private. Anyone with the key can download these files, and without it nobody can.\n';
+      '\n\nTo download: open ' + location.origin + location.pathname + ', enter the link and the key under Download Files.' +
+      '\nThe link on its own downloads nothing. Keep the key private.\n';
     var a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([t], { type: 'text/plain' }));
     a.download = 'fastflare-' + $('o-bundle').textContent + '.key.txt';
     a.click();
   };
+  // ---- Download: check the key with the server, then post it to get the files ----
+  $('d-form').onsubmit = function (e) {
+    e.preventDefault();
+    var raw = $('d-link').value.trim(), key = $('d-key').value.trim();
+    var m = raw.match(/\/cdn\/([A-Za-z0-9_-]{8,40})((?:\/[^?#]*)?)/) || raw.match(/^([A-Za-z0-9_-]{8,40})$/);
+    if (!m) { $('d-msg').textContent = 'Paste the link or upload ID you were given.'; $('d-msg').className = 'msg err'; return; }
+    var path = '/cdn/' + m[1] + (m[2] || '');
+    var base = /^https?:\/\//.test(raw) ? raw.replace(/^(https?:\/\/[^/]+).*$/, '$1') : EDGE;
+    $('d-go').disabled = true; $('d-msg').textContent = 'Checking the key…'; $('d-msg').className = 'msg';
+    fetch(base + '/cdn/' + m[1] + '?list=1', { headers: { 'X-FF-Key': key }, cache: 'no-store' })
+      .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { if (!r.ok) throw new Error(errText(j.error)); return j; }); })
+      .then(function (j) {
+        var n = (j.files || []).length;
+        $('d-msg').textContent = m[2] ? 'Key accepted. Your download is starting.' : 'Key accepted. Downloading ' + n + (n === 1 ? ' file.' : ' files (as a .zip).');
+        var f = document.createElement('form');
+        f.method = 'post'; f.action = base + path; f.style.display = 'none';
+        var k = document.createElement('input'); k.type = 'hidden'; k.name = 'key'; k.value = key; f.appendChild(k);
+        document.body.appendChild(f); f.submit(); setTimeout(function () { f.remove(); }, 1000);
+      })
+      .catch(function (err) { $('d-msg').textContent = err.message; $('d-msg').className = 'msg err'; })
+      .then(function () { $('d-go').disabled = false; });
+  };
+  // A shared link opened as cdn.html#ID fills in the upload ID.
+  if (/^#[A-Za-z0-9_-]{8,40}$/.test(location.hash)) $('d-link').value = location.hash.slice(1);
+
   document.querySelectorAll('[data-copy]').forEach(function (b) {
     b.onclick = function () { navigator.clipboard.writeText($(b.dataset.copy).textContent).then(function () { b.textContent = 'Copied'; setTimeout(function () { b.textContent = 'Copy'; }, 1500); }); };
   });

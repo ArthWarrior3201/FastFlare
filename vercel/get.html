@@ -47,17 +47,26 @@
   'use strict';
   var CHUNK = 32 * 1024 * 1024, PARALLEL = 4, TRIES = 4, MEMORY_MAX = 2 * 1024 * 1024 * 1024;
   var $ = function (id) { return document.getElementById(id); };
-  var h = new URLSearchParams(location.hash.slice(1));
-  var o = { b: h.get('b'), f: h.get('f'), s: Number(h.get('s')), k: h.get('k'), src: (h.get('src') || '').replace(/\/$/, ''), native: h.get('native'), mode: h.get('mode') };
-  // Keep the key out of the address bar and history once it has been read.
-  try { history.replaceState(null, '', location.pathname); } catch (e) {}
+  // The CDN hands this page the download details, key included, inside the page itself: the key is
+  // never part of an address.
+  var g = window.FF_GET || {};
+  var o = { b: g.b, f: g.f, s: Number(g.s), k: g.k, src: String(g.src || '').replace(/\/$/, ''), native: g.native, mode: g.mode };
+  try { delete window.FF_GET; } catch (e) { window.FF_GET = null; }
   var size = function (n) { return n < 1048576 ? (n / 1024).toFixed(1) + ' KB' : n < 1073741824 ? (n / 1048576).toFixed(1) + ' MB' : (n / 1073741824).toFixed(2) + ' GB'; };
   var msg = function (t, cls) { $('msg').textContent = t; $('msg').className = cls || ''; };
-  if (!o.b || !o.f || !o.k || !o.src || !(o.s >= 0)) { $('name').textContent = 'This download link is incomplete.'; $('native').hidden = true; return; }
+  if (!o.b || !o.f || !o.k || !o.src || !(o.s >= 0)) { $('name').textContent = 'Open your download from the FastFlare CDN page with the link and its key.'; $('native').hidden = true; return; }
   var fname = o.f.split('/').pop();
   $('name').textContent = fname;
   $('meta').textContent = size(o.s) + ' · parallel download';
-  $('native').href = o.native || '#';
+  // Standard download: the browser posts the key to the server, which sends the file.
+  $('native').href = '#';
+  $('native').onclick = function (e) {
+    e.preventDefault();
+    var f = document.createElement('form');
+    f.method = 'post'; f.action = o.native; f.style.display = 'none';
+    var k = document.createElement('input'); k.type = 'hidden'; k.name = 'key'; k.value = o.k; f.appendChild(k);
+    document.body.appendChild(f); f.submit(); setTimeout(function () { f.remove(); }, 1000);
+  };
   if (!o.native) $('native').hidden = true;
 
   var fsApi = typeof window.showSaveFilePicker === 'function' && o.mode !== 'memory';
