@@ -43,9 +43,12 @@ jobs:
           cp /var/lib/clamav/main.c?d /var/lib/clamav/daily.c?d cvd/
           ls -la cvd
       - name: Download scam domain list
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -e
-          curl -fsSL "https://api.github.com/repos/jarelllama/Scam-Blocklist/git/trees/main?recursive=1" -o tree.json
+          # Signed in with the build's own token: GitHub refuses (403) too many anonymous API calls.
+          for i in 1 2 3; do curl -fsSL -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/repos/jarelllama/Scam-Blocklist/git/trees/main?recursive=1" -o tree.json && break; sleep 15; done
           path=$(node -e "const t=require('./tree.json').tree.map(x=>x.path).filter(p=>/light/i.test(p)&&/\.txt$/.test(p));console.log(t.find(p=>/wildcard_domains/.test(p))||t.find(p=>/domains/.test(p))||'')")
           echo "light list: ${path:-not found}"
           test -n "$path"
