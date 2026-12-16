@@ -22,6 +22,7 @@ import { httpError, send, CORS, clientIp, coarseIp, readBody } from '../util.js'
 import * as F from './format.js';
 import { localStore, githubStore, partCache } from './stores.js';
 import { pickRoute, rangeSpan } from './route.js';
+import { createLive } from './live.js';
 
 const MB = 1024 * 1024;
 const ID_RE = /^[A-Za-z0-9_-]{16}$/;
@@ -47,7 +48,11 @@ export function cleanName(input) {
   return parts.join('/');
 }
 
+// Videos for the Live CDN page: no per-file limit for public uploads beyond the server's maximum.
+const VIDEO_EXT = /\.(mp4|m4v|webm|mov|mkv|ogv)$/i;
+
 export function createCdn({ config, log = () => {}, fetchImpl = fetch, verifyHuman = () => false }) {
+  const live = createLive();
   const c = config.cdn;
   const root = c.dir;
   const dirs = { bundles: path.join(root, 'bundles'), store: path.join(root, 'store'), cache: path.join(root, 'cache'), tmp: path.join(root, 'tmp') };
@@ -176,12 +181,13 @@ export function createCdn({ config, log = () => {}, fetchImpl = fetch, verifyHum
     const name = cleanName(q.get('name') || decodeURIComponent(String(req.headers['x-ff-name'] || '')));
     if (!name) throw httpError(400, 'name_required');
     const declared = Number(req.headers['content-length'] || q.get('size') || 0);
-    const limit = owner ? c.maxBytes : Math.min(c.maxBytes, c.publicFileMaxBytes);
+    const video = q.get('video') === '1' && VIDEO_EXT.test(name);
+    const limit = owner || video ? c.maxBytes : Math.min(c.maxBytes, c.publicFileMaxBytes);
     if (declared > limit) throw httpError(413, 'too_large');
     if (!owner) {
       if ((q.get('tier') || req.headers['x-ff-tier'] || 'auto') !== 'auto') throw httpError(403, 'tier_owner_only');
       const u = quota(net);
-      if (u.files >= c.publicDayFiles || u.bytes + declared > c.publicDayBytes) throw httpError(429, 'daily_limit');
+      if (u.files >= c.publicDayFiles || (!video && u.bytes + declared > c.publicDayBytes)) throw httpError(429, 'daily_limit');
     }
 
     let bundleId = ticket ? ticket.bundle : q.get('bundle') || req.headers['x-ff-bundle'];
@@ -585,6 +591,7 @@ export function createCdn({ config, log = () => {}, fetchImpl = fetch, verifyHum
       }
     });
     const [first] = segs;
+    if (first === 'live') return live.handle(req, res, segs);
     if (first === 'upload' && (req.method === 'PUT' || req.method === 'POST')) return upload(req, res, url);
     if (first === 'finish' && req.method === 'POST') return finish(req, res, url);
     if (first === 'status' && req.method === 'GET') return status(req, res);
@@ -603,7 +610,7 @@ export function createCdn({ config, log = () => {}, fetchImpl = fetch, verifyHum
     throw httpError(405, 'method_not_allowed');
   }
 
-  return { handle, used, stores };
+  return { handle, used, stores, live };
 }
 
 export { MB };

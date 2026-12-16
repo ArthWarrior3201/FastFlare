@@ -1,0 +1,438 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Live CDN · FastFlare</title>
+<meta name="description" content="Stream encrypted video: go live from your camera or screen, or stream a stored video. Only people with the key can watch. No account, no captcha.">
+<link rel="icon" type="image/svg+xml" href="assets/favicon.svg">
+<link rel="stylesheet" href="assets/style.css">
+<style>
+  .tool { border: 1px solid var(--line); border-radius: 16px; padding: 22px; margin: 18px 0; background: linear-gradient(180deg, var(--panel2), var(--panel)); }
+  .tool .row { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); margin-bottom: 12px; }
+  .tool input { width: 100%; box-sizing: border-box; }
+  .tool label { display: grid; gap: 6px; font-size: 14px; color: var(--muted); }
+  .tabs { display: flex; gap: 8px; flex-wrap: wrap; margin: 22px 0 0; }
+  .tabs button { border: 1px solid var(--line); background: transparent; color: var(--text); padding: 9px 18px; border-radius: 999px; font-size: 15px; cursor: pointer; }
+  .tabs button[aria-selected="true"] { background: linear-gradient(90deg, var(--flare), var(--flare2)); border-color: transparent; color: #fff; font-weight: 700; }
+  .screen { position: relative; width: 100%; aspect-ratio: 16 / 9; background: #000; border-radius: 12px; overflow: hidden; margin: 12px 0; }
+  .screen video { width: 100%; height: 100%; object-fit: contain; background: #000; display: block; }
+  .badge { position: absolute; top: 10px; left: 10px; padding: 3px 10px; border-radius: 6px; font: 700 12px/1.6 system-ui, sans-serif; letter-spacing: .05em; color: #fff; background: rgba(0,0,0,.55); }
+  .badge.on { background: #e5262f; }
+  .btns { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+  .drop { border: 2px dashed var(--line); border-radius: 14px; padding: 30px 20px; text-align: center; color: var(--muted); cursor: pointer; margin: 0 0 14px; }
+  .drop b { display: block; color: var(--text); font-size: 17px; margin-bottom: 4px; }
+  .drop.over { border-color: var(--flare); color: var(--text); }
+  .bar { height: 6px; border-radius: 3px; background: var(--panel); overflow: hidden; margin: 10px 0; }
+  .bar i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, var(--flare), var(--flare2)); transition: width .2s; }
+  .kv { display: grid; grid-template-columns: max-content 1fr auto; gap: 8px 12px; align-items: center; margin: 12px 0; }
+  .kv code { word-break: break-all; }
+  .kv button { padding: 4px 12px; font-size: 13px; }
+  .note { border-left: 3px solid var(--flare); padding: 8px 12px; margin: 10px 0; background: var(--panel); border-radius: 0 8px 8px 0; font-size: 14px; }
+  .msg { min-height: 1.4em; margin: 8px 0 0; } .msg.err { color: var(--bad); }
+  .hidden { display: none; }
+  .stats { color: var(--muted); font-size: 13px; }
+</style>
+</head>
+<body>
+<header class="nav">
+  <a class="brand" href="index.html">Fast<span>Flare</span></a>
+  <nav>
+    <a href="quickstart.html">Quick Start</a>
+    <a href="captcha.html">Bot Protection</a>
+    <a href="shield.html">Shield</a>
+    <a href="blaze.html">Blaze</a>
+    <a href="cdn.html">CDN</a>
+    <a href="live-cdn.html" aria-current="page">Live CDN</a>
+    <a href="envtime.html">Time Server (NTP)</a>
+  </nav>
+</header>
+<main>
+  <h1>Live CDN</h1>
+  <p class="lead">Stream video instead of downloading it. Go live from your camera or screen, or stream a stored video of any size. Everything is encrypted, and only people with the key can watch. No account, no captcha.</p>
+
+  <div class="tabs" role="tablist">
+    <button role="tab" data-tab="live" aria-selected="true">Go Live</button>
+    <button role="tab" data-tab="video" aria-selected="false">Stream a Video</button>
+    <button role="tab" data-tab="watch" aria-selected="false">Watch</button>
+  </div>
+
+  <!-- ---- Go live ---- -->
+  <section class="tool" id="tab-live">
+    <div class="btns">
+      <button class="btn ghost" id="l-cam">Use Camera</button>
+      <button class="btn ghost" id="l-scr">Share Screen</button>
+    </div>
+    <div class="screen"><video id="l-preview" muted playsinline autoplay></video><span class="badge" id="l-badge">PREVIEW</span></div>
+    <div class="btns">
+      <button class="btn" id="l-go" disabled>Go Live</button>
+      <button class="btn ghost hidden" id="l-stop">End Stream</button>
+      <span class="stats" id="l-stats"></span>
+    </div>
+    <p class="msg" id="l-msg" role="status"></p>
+    <div id="l-out" class="hidden">
+      <div class="kv">
+        <span>Link</span><code id="l-link"></code><button class="btn ghost" data-copy="l-link">Copy</button>
+        <span>Key</span><code id="l-key"></code><button class="btn ghost" data-copy="l-key">Copy</button>
+      </div>
+      <div class="note"><strong>Share both.</strong> Viewers open the link and enter the key. The link alone shows nothing. The stream ends when you press End Stream or close this page.</div>
+    </div>
+  </section>
+
+  <!-- ---- Stream a stored video ---- -->
+  <section class="tool hidden" id="tab-video">
+    <label class="drop" id="v-drop" tabindex="0">
+      <b>Choose a video, or drop it here</b>
+      MP4, WebM, MOV, MKV. No size limit per video.
+      <input type="file" id="v-pick" accept="video/*,.mkv,.mov" hidden>
+    </label>
+    <p id="v-name"></p>
+    <div class="bar hidden" id="v-bar"><i></i></div>
+    <button class="btn" id="v-go" disabled>Upload and Encrypt</button>
+    <p class="msg" id="v-msg" role="status"></p>
+    <div id="v-out" class="hidden">
+      <div class="kv">
+        <span>Link</span><code id="v-link"></code><button class="btn ghost" data-copy="v-link">Copy</button>
+        <span>Key</span><code id="v-key"></code><button class="btn ghost" data-copy="v-key">Copy</button>
+      </div>
+      <div class="note"><strong>Save your key now.</strong> Viewers need the link and the key. The link alone plays nothing.</div>
+    </div>
+  </section>
+
+  <!-- ---- Watch ---- -->
+  <section class="tool hidden" id="tab-watch">
+    <form id="w-form" autocomplete="off">
+      <div class="row">
+        <label>Link<input id="w-link" placeholder="https://…/live-cdn.html#live=…" required></label>
+        <label>Key<input id="w-key" type="password" placeholder="ffk_…" required></label>
+      </div>
+      <button class="btn" id="w-go" type="submit">Watch</button>
+    </form>
+    <div class="screen hidden" id="w-screen"><video id="w-video" playsinline controls></video><span class="badge hidden" id="w-badge">LIVE</span></div>
+    <div class="btns hidden" id="w-ctl">
+      <button class="btn ghost" id="w-unmute">Turn Sound On</button>
+      <button class="btn ghost hidden" id="w-edge">Jump to Live</button>
+      <span class="stats" id="w-stats"></span>
+    </div>
+    <p class="msg" id="w-msg" role="status"></p>
+  </section>
+
+  <h2>How it works</h2>
+  <ul>
+    <li><b>Go Live:</b> your browser records your camera or screen in one-second pieces and sends them to FastFlare, which encrypts each piece with your stream's key. Viewers are a few seconds behind live.</li>
+    <li><b>Stream a Video:</b> your video is encrypted as it uploads. Viewers start watching straight away and can skip to any point, with no need to download the whole file.</li>
+    <li><b>The key:</b> FastFlare keeps only a fingerprint of it. Every request to watch must carry the key, and without the matching key the answer is <code>403 Forbidden</code>.</li>
+  </ul>
+  <p class="fine">Works in Chrome, Edge and Firefox on computers and Android. On iPhone and iPad (Safari), stored videos play, and live streams play when the broadcaster also uses Safari. Live streams are kept only in memory, for about a minute and a half behind live, and nothing is recorded.</p>
+</main>
+<footer>FastFlare</footer>
+<script>
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var onPages = /github\.io$/.test(location.hostname) || location.protocol === 'file:';
+  var API = onPages ? 'https://129-225-87-247.sslip.io' : location.origin;
+  var PAGE = location.origin + location.pathname;
+  var ERR = {
+    invalid_key: 'That key does not match this stream.', not_found: 'This stream or video does not exist (live streams end when the broadcaster stops).',
+    ended: 'This broadcast has ended.', too_many_streams: 'Too many live streams right now. Please try again shortly.',
+    storage_full: 'The service is full right now. Please try again later.', daily_limit: 'Your network has reached today\'s upload limit. Please try again tomorrow.',
+    too_large: 'This video is larger than the server allows.', name_required: 'This file name is not allowed.', cdn_upload_disabled: 'Uploads are paused right now.',
+  };
+  var errText = function (code) { return ERR[code] || (code ? 'Something went wrong (' + code + ').' : 'Could not connect. Check your connection and try again.'); };
+  var msg = function (id, text, bad) { $(id).textContent = text; $(id).className = 'msg' + (bad ? ' err' : ''); };
+  var size = function (n) { return n < 1048576 ? (n / 1024).toFixed(1) + ' KB' : n < 1073741824 ? (n / 1048576).toFixed(1) + ' MB' : (n / 1073741824).toFixed(2) + ' GB'; };
+  function json(r) { return r.json().catch(function () { return {}; }).then(function (j) { if (!r.ok) { var e = new Error(errText(j.error)); e.code = j.error; e.status = r.status; throw e; } return j; }); }
+
+  // ---- Tabs ----
+  function tab(name) {
+    document.querySelectorAll('[data-tab]').forEach(function (b) { b.setAttribute('aria-selected', String(b.dataset.tab === name)); });
+    ['live', 'video', 'watch'].forEach(function (t) { $('tab-' + t).classList.toggle('hidden', t !== name); });
+  }
+  document.querySelectorAll('[data-tab]').forEach(function (b) { b.onclick = function () { tab(b.dataset.tab); }; });
+  document.querySelectorAll('[data-copy]').forEach(function (b) {
+    b.onclick = function () { navigator.clipboard.writeText($(b.dataset.copy).textContent).then(function () { b.textContent = 'Copied'; setTimeout(function () { b.textContent = 'Copy'; }, 1500); }); };
+  });
+
+  // =================================================================================================
+  // Go Live: record in one-second pieces and send them in order.
+  // =================================================================================================
+  var media = null, rec = null, live = null;
+  // H.264 MP4 plays on the most devices (iPhone included); WebM is the fallback.
+  var TYPES = ['video/mp4;codecs=avc1.42E01E,mp4a.40.2', 'video/mp4;codecs=avc1,mp4a', 'video/webm;codecs=vp8,opus', 'video/webm;codecs=vp9,opus', 'video/webm', 'video/mp4'];
+  function pickType() {
+    if (!window.MediaRecorder) return null;
+    for (var i = 0; i < TYPES.length; i++) if (MediaRecorder.isTypeSupported(TYPES[i])) return TYPES[i];
+    return '';
+  }
+  function useSource(getter) {
+    if (live) return;
+    getter().then(function (s) {
+      if (media) media.getTracks().forEach(function (t) { t.stop(); });
+      media = s;
+      $('l-preview').srcObject = s;
+      $('l-go').disabled = false;
+      msg('l-msg', s.getAudioTracks().length ? 'Ready. Press Go Live to start.' : 'Ready (no sound). Press Go Live to start.');
+      s.getVideoTracks()[0].onended = function () { if (live) stopLive('Screen sharing stopped, so the stream ended.'); };
+    }).catch(function (e) { msg('l-msg', e && e.name === 'NotAllowedError' ? 'Permission was refused. Allow access and try again.' : 'That source is not available on this device.', true); });
+  }
+  $('l-cam').onclick = function () { useSource(function () { return navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } }, audio: true }); }); };
+  $('l-scr').onclick = function () {
+    if (!navigator.mediaDevices.getDisplayMedia) { msg('l-msg', 'This browser cannot share its screen. Try Chrome, Edge or Firefox on a computer.', true); return; }
+    useSource(function () { return navigator.mediaDevices.getDisplayMedia({ video: { frameRate: { ideal: 30 } }, audio: true }); });
+  };
+
+  $('l-go').onclick = function () {
+    var type = pickType();
+    if (type === null) { msg('l-msg', 'This browser cannot record video. Try Chrome, Edge, Firefox or Safari.', true); return; }
+    $('l-go').disabled = true;
+    msg('l-msg', 'Starting…');
+    fetch(API + '/cdn/live/start', { method: 'POST' }).then(json).then(function (s) {
+      var opts = { videoBitsPerSecond: 2500000, audioBitsPerSecond: 128000, videoKeyFrameIntervalDuration: 1000 };
+      if (type) opts.mimeType = type;
+      try { rec = new MediaRecorder(media, opts); } catch (e) { delete opts.videoKeyFrameIntervalDuration; rec = new MediaRecorder(media, opts); }
+      live = { id: s.id, key: s.key, publish: s.publish, seq: 0, queue: [], sending: false, sent: 0, bytes: 0, start: Date.now() };
+      rec.ondataavailable = function (e) { if (live && e.data && e.data.size) { live.queue.push(e.data); pump(); } };
+      rec.onerror = function () { stopLive('Recording stopped unexpectedly.'); };
+      rec.start(1000);
+      $('l-link').textContent = PAGE + '#live=' + s.id;
+      $('l-key').textContent = s.key;
+      $('l-out').classList.remove('hidden');
+      $('l-badge').textContent = 'LIVE'; $('l-badge').className = 'badge on';
+      $('l-go').classList.add('hidden'); $('l-stop').classList.remove('hidden');
+      $('l-cam').disabled = $('l-scr').disabled = true;
+      msg('l-msg', 'You are live. Share the link and the key with your viewers.');
+    }).catch(function (e) { $('l-go').disabled = false; msg('l-msg', e.message, true); });
+  };
+  // Pieces go one at a time, in order (the server rejects gaps).
+  function pump() {
+    if (!live || live.sending || !live.queue.length) return;
+    live.sending = true;
+    var blob = live.queue.shift(), L = live;
+    var tries = 0;
+    (function attempt() {
+      fetch(API + '/cdn/live/' + L.id + '/' + L.seq, { method: 'PUT', headers: { 'X-FF-Publish': L.publish, 'X-FF-Key': L.key, 'Content-Type': rec.mimeType || blob.type || 'video/webm' }, body: blob })
+        .then(json).then(function () {
+          L.seq++; L.sent++; L.bytes += blob.size; L.sending = false;
+          var secs = Math.round((Date.now() - L.start) / 1000);
+          $('l-stats').textContent = Math.floor(secs / 60) + ':' + ('0' + secs % 60).slice(-2) + ' live · ' + size(L.bytes) + ' sent' + (L.queue.length > 3 ? ' · your upload is falling behind' : '');
+          pump();
+        }).catch(function (e) {
+          if (live !== L) return;
+          if (e.status === 409 || e.status === 403 || e.status === 404 || ++tries > 5) { stopLive(e.message || 'The connection was lost, so the stream ended.'); return; }
+          setTimeout(attempt, 600 * tries);
+        });
+    })();
+  }
+  function stopLive(text) {
+    var L = live;
+    live = null;
+    try { if (rec && rec.state !== 'inactive') rec.stop(); } catch (e) {}
+    if (L) fetch(API + '/cdn/live/' + L.id + '/end', { method: 'POST', headers: { 'X-FF-Publish': L.publish }, keepalive: true }).catch(function () {});
+    $('l-badge').textContent = 'ENDED'; $('l-badge').className = 'badge';
+    $('l-stop').classList.add('hidden'); $('l-go').classList.remove('hidden'); $('l-go').disabled = !media;
+    $('l-cam').disabled = $('l-scr').disabled = false;
+    msg('l-msg', text || 'The stream has ended.', !!text);
+  }
+  $('l-stop').onclick = function () { stopLive(); };
+  window.addEventListener('pagehide', function () { if (live) stopLive(); });
+
+  // =================================================================================================
+  // Stream a stored video: upload it encrypted (no per-video size limit), then share link + key.
+  // =================================================================================================
+  var vfile = null;
+  function chooseVideo(f) {
+    if (!f) return;
+    vfile = f;
+    $('v-name').textContent = f.name + ' · ' + size(f.size);
+    $('v-go').disabled = false;
+  }
+  $('v-drop').onclick = function () { $('v-pick').click(); };
+  $('v-drop').onkeydown = function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); $('v-pick').click(); } };
+  $('v-pick').onchange = function () { chooseVideo(this.files[0]); this.value = ''; };
+  ['dragenter', 'dragover'].forEach(function (t) { $('v-drop').addEventListener(t, function (e) { e.preventDefault(); $('v-drop').classList.add('over'); }); });
+  ['dragleave', 'drop'].forEach(function (t) { $('v-drop').addEventListener(t, function (e) { e.preventDefault(); $('v-drop').classList.remove('over'); }); });
+  $('v-drop').addEventListener('drop', function (e) { chooseVideo(e.dataTransfer.files[0]); });
+  $('v-go').onclick = function () {
+    if (!vfile) return;
+    if (!/\.(mp4|m4v|webm|mov|mkv|ogv)$/i.test(vfile.name)) { msg('v-msg', 'Choose an MP4, WebM, MOV or MKV video.', true); return; }
+    $('v-go').disabled = true; $('v-bar').classList.remove('hidden');
+    msg('v-msg', 'Uploading…');
+    var x = new XMLHttpRequest();
+    x.open('PUT', API + '/cdn/upload?video=1&done=1&name=' + encodeURIComponent(vfile.name));
+    x.upload.onprogress = function (e) { if (e.lengthComputable) { $('v-bar').firstChild.style.width = (e.loaded / e.total * 100) + '%'; msg('v-msg', e.loaded === e.total ? 'Encrypting…' : 'Uploading… ' + Math.round(e.loaded / e.total * 100) + '%'); } };
+    x.onload = function () {
+      var j = {}; try { j = JSON.parse(x.responseText); } catch (e) {}
+      $('v-go').disabled = false;
+      if (x.status !== 201 || !j.key) { msg('v-msg', errText(j.error), true); return; }
+      $('v-link').textContent = PAGE + '#video=' + j.bundle + '/' + encodeURIComponent(vfile.name);
+      $('v-key').textContent = j.key;
+      $('v-out').classList.remove('hidden');
+      msg('v-msg', 'Done. Your video is encrypted and ready to stream.');
+    };
+    x.onerror = function () { $('v-go').disabled = false; msg('v-msg', errText(), true); };
+    x.send(vfile);
+  };
+
+  // =================================================================================================
+  // Watch
+  // =================================================================================================
+  var player = null;
+  function parseLink(raw) {
+    var m = raw.match(/#live=(lv[A-Za-z0-9_-]{14})/) || raw.match(/^(lv[A-Za-z0-9_-]{14})$/);
+    if (m) return { live: m[1] };
+    m = raw.match(/#video=([A-Za-z0-9_-]{8,40})\/(.+)$/);
+    if (m) return { bundle: m[1], name: decodeURIComponent(m[2]) };
+    return null;
+  }
+  $('w-form').onsubmit = function (e) {
+    e.preventDefault();
+    var t = parseLink($('w-link').value.trim()), key = $('w-key').value.trim();
+    if (!t) { msg('w-msg', 'Paste the link you were given.', true); return; }
+    if (player) player.stop();
+    $('w-go').disabled = true;
+    msg('w-msg', 'Checking the key…');
+    (t.live ? watchLive(t.live, key) : watchVideo(t.bundle, t.name, key))
+      .catch(function (err) { msg('w-msg', err.message, true); })
+      .then(function () { $('w-go').disabled = false; });
+  };
+  var v = $('w-video');
+  $('w-unmute').onclick = function () { v.muted = false; v.play().catch(function () {}); $('w-unmute').classList.add('hidden'); };
+  function showPlayer(isLive) {
+    $('w-screen').classList.remove('hidden'); $('w-ctl').classList.remove('hidden');
+    $('w-badge').classList.toggle('hidden', !isLive);
+    v.controls = !isLive;
+  }
+  function startPlaying() {
+    v.muted = false;
+    return v.play().then(function () { $('w-unmute').classList.add('hidden'); }).catch(function () {
+      // Browsers only allow sound after a click: start muted and offer the button.
+      v.muted = true; $('w-unmute').classList.remove('hidden');
+      return v.play().catch(function () {});
+    });
+  }
+
+  // ---- Stored video: the page's helper (live-sw.js) adds the key to every request the player makes.
+  var swReady = null;
+  function helper() {
+    if (swReady) return swReady;
+    if (!('serviceWorker' in navigator)) return Promise.reject(new Error('This browser cannot play protected videos (private windows in some browsers block it). Try a normal Chrome, Edge, Firefox or Safari window.'));
+    swReady = navigator.serviceWorker.register('live-sw.js', { scope: './live-cdn' }).then(function () {
+      if (navigator.serviceWorker.controller) return navigator.serviceWorker.controller;
+      return new Promise(function (resolve, reject) {
+        var t = setTimeout(function () { reject(new Error('The video player could not start. Reload the page and try again.')); }, 8000);
+        navigator.serviceWorker.addEventListener('controllerchange', function () { clearTimeout(t); resolve(navigator.serviceWorker.controller); }, { once: true });
+      });
+    });
+    swReady.catch(function () { swReady = null; });
+    return swReady;
+  }
+  function tell(sw, data) {
+    return new Promise(function (resolve) { var ch = new MessageChannel(); ch.port1.onmessage = function () { resolve(); }; sw.postMessage(data, [ch.port2]); setTimeout(resolve, 3000); });
+  }
+  function watchVideo(bundle, name, key) {
+    var url = API + '/cdn/' + bundle + '/' + name.split('/').map(encodeURIComponent).join('/') + '?route=native';
+    return fetch(API + '/cdn/' + bundle + '?list=1', { headers: { 'X-FF-Key': key }, cache: 'no-store' }).then(json).then(function () {
+      return helper();
+    }).then(function (sw) {
+      var token = Array.from(crypto.getRandomValues(new Uint8Array(18)), function (b) { return ('0' + b.toString(16)).slice(-2); }).join('');
+      return tell(sw, { type: 'video', token: token, url: url, key: key }).then(function () {
+        showPlayer(false);
+        v.removeAttribute('src'); v.srcObject = null;
+        v.src = '__ffvideo/' + token;
+        player = { stop: function () { v.pause(); v.removeAttribute('src'); v.load(); tell(sw, { type: 'forget', token: token }); } };
+        window.addEventListener('pagehide', function () { if (player) player.stop(); }, { once: true });
+        msg('w-msg', 'Playing ' + name + '.');
+        v.onerror = function () { msg('w-msg', 'This video could not be played. The browser may not support its format (MP4 with H.264 plays everywhere).', true); };
+        return startPlaying();
+      });
+    });
+  }
+
+  // ---- Live: fetch the pieces in order and feed them to the player.
+  // Where a late viewer can start inside a piece: a WebM "cluster" or an MP4 "moof" box.
+  function syncAt(b, mp4, from) {
+    for (var i = from || 0; i + 4 <= b.length; i++) {
+      if (!mp4 && b[i] === 0x1F && b[i + 1] === 0x43 && b[i + 2] === 0xB6 && b[i + 3] === 0x75) return i;
+      if (mp4 && b[i] === 0x6D && b[i + 1] === 0x6F && b[i + 2] === 0x6F && b[i + 3] === 0x66 && i >= 4) return i - 4;
+    }
+    return -1;
+  }
+  function watchLive(id, key) {
+    var base = API + '/cdn/live/' + id, H = { 'X-FF-Key': key };
+    var get = function (seq) { return fetch(base + '/' + seq, { headers: H, cache: 'no-store' }); };
+    return fetch(base, { headers: H, cache: 'no-store' }).then(json).then(function (info) {
+      if (info.ended) throw new Error(errText('ended'));
+      if (info.last < 0) throw new Error('The broadcast has not started sending video yet. Try again in a moment.');
+      var MS = window.ManagedMediaSource || window.MediaSource;
+      var mime = info.mime, mp4 = /mp4/i.test(mime);
+      if (!MS || !MS.isTypeSupported(mime)) throw new Error('This browser cannot play this live stream (' + mime.split(';')[0] + '). Try Chrome, Edge or Firefox' + (mp4 ? '' : ', or ask the broadcaster to use Safari for iPhone viewers') + '.');
+      var ms = new MS(), stopped = false, sb, pending = [], seq, appended = 0, last = info.last, synced = false;
+      showPlayer(true);
+      v.srcObject = null;
+      if (window.ManagedMediaSource && MS === window.ManagedMediaSource) v.disableRemotePlayback = true;
+      v.src = URL.createObjectURL(ms);
+      player = { stop: function () { stopped = true; try { v.pause(); v.removeAttribute('src'); v.load(); } catch (e) {} } };
+      function feed() {
+        if (stopped || !sb || sb.updating || !pending.length) return;
+        try { sb.appendBuffer(pending.shift()); } catch (e) {
+          if (e.name === 'QuotaExceededError') { trim(true); } else { msg('w-msg', 'Playback error. Press Watch to reconnect.', true); stopped = true; }
+        }
+      }
+      function trim(force) {
+        try { if (v.buffered.length && (force || v.currentTime - v.buffered.start(0) > 40) && !sb.updating) sb.remove(0, Math.max(0, v.currentTime - 10)); } catch (e) {}
+      }
+      function edge() {
+        if (!v.buffered.length) return;
+        var end = v.buffered.end(v.buffered.length - 1);
+        if (end - v.currentTime > 5 || v.currentTime < v.buffered.start(0)) v.currentTime = Math.max(v.buffered.start(0), end - 1.2);
+      }
+      $('w-edge').onclick = edge;
+      function loop() {
+        if (stopped) return;
+        get(seq).then(function (r) {
+          if (stopped) return;
+          if (r.status === 200) return r.arrayBuffer().then(function (b) {
+            if (!synced) {
+              // Until the first clean starting point, skip partial video data.
+              var at = syncAt(new Uint8Array(b), mp4);
+              if (at >= 0) { pending.push(at ? b.slice(at) : b); synced = true; appended++; }
+            } else { pending.push(b); appended++; }
+            feed(); seq++; loop();
+          });
+          if (r.status === 425) return loop();
+          if (r.status === 410 || r.status === 404) {
+            return r.json().catch(function () { return {}; }).then(function (j) {
+              if (j.error === 'gone') return fetch(base, { headers: H }).then(json).then(function (i) { seq = i.last; loop(); });
+              msg('w-msg', errText(j.error === 'gone' ? '' : 'ended')); $('w-badge').textContent = 'ENDED'; $('w-badge').className = 'badge'; stopped = true;
+            });
+          }
+          throw new Error('status ' + r.status);
+        }).catch(function () { if (!stopped) setTimeout(loop, 1500); });
+      }
+      return new Promise(function (resolve, reject) {
+        ms.addEventListener('sourceopen', function () {
+          try { sb = ms.addSourceBuffer(mime); } catch (e) { reject(new Error('This browser cannot play this live stream.')); return; }
+          sb.mode = 'segments';
+          sb.addEventListener('updateend', function () { feed(); trim(false); if (appended && v.paused && !stopped) startPlaying(); edge(); });
+          // The first piece carries the video's header. Join near the live edge: header, then the
+          // newest piece from its first cluster/fragment onwards (the player skips to the next keyframe).
+          get(0).then(function (r) { if (!r.ok) return json(r); return r.arrayBuffer(); }).then(function (b0) {
+            var u0 = new Uint8Array(b0), cut = syncAt(u0, mp4);
+            if (last <= 2 || cut < 0) { pending.push(b0); synced = true; appended++; seq = 1; }
+            else { pending.push(b0.slice(0, cut)); seq = Math.max(1, last - 1); }
+            feed(); loop();
+          }).then(function () {
+            msg('w-msg', 'Watching live.'); $('w-badge').textContent = 'LIVE'; $('w-badge').className = 'badge on';
+            resolve();
+          }, reject);
+        }, { once: true });
+      });
+    });
+  }
+
+  // A shared link opens straight on the Watch tab.
+  if (/^#(live|video)=/.test(location.hash)) { tab('watch'); $('w-link').value = location.href; $('w-key').focus(); }
+})();
+</script>
+</body>
+</html>

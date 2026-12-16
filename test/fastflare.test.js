@@ -480,7 +480,7 @@ async function withCdn(fn, extra = {}) {
   };
   let cur = await boot();
   try {
-    await fn({ get base() { return cur.base; }, cloud, restart: async () => { await cur.app.stop(); cur = await boot(); } });
+    await fn({ get base() { return cur.base; }, get app() { return cur.app; }, cloud, restart: async () => { await cur.app.stop(); cur = await boot(); } });
   } finally {
     await cur.app.stop();
     cloud.server.close();
@@ -763,6 +763,53 @@ test('CDN public uploads: no token or captcha needed, key only at the end, limit
     assert.equal((await up('d.txt', 'x', { 'X-FF-Ticket': first.ticket })).status, 429, 'daily file limit per network');
     assert.equal((await up('d.txt', 'owner is not limited', { Authorization: 'Bearer owner-token' })).status, 201);
   }, { publicFileMaxBytes: 2000, publicDayFiles: 2 });
+});
+
+test('Live CDN: encrypted live pieces need the key, only the broadcaster can send, viewers wait for new pieces; videos skip the 1 GB cap', { timeout: 60000 }, async () => {
+  await withCdn(async (env) => {
+    const b = env.base;
+    const st = await (await fetch(`${b}/cdn/live/start`, { method: 'POST' })).json();
+    assert.match(st.id, /^lv/);
+    assert.match(st.key, /^ffk_/);
+    const put = (seq, body, h = {}) => fetch(`${b}/cdn/live/${st.id}/${seq}`, { method: 'PUT', headers: { 'X-FF-Publish': st.publish, 'X-FF-Key': st.key, 'Content-Type': 'video/webm;codecs=vp8,opus', ...h }, body });
+    const view = (path, key = st.key) => fetch(`${b}/cdn/live/${st.id}${path}`, { headers: key ? { 'X-FF-Key': key } : {} });
+
+    assert.equal((await put(0, 'HEADER', { 'X-FF-Publish': 'ffp_wrong' })).status, 403, 'only the broadcaster can send');
+    assert.equal((await put(0, 'HEADER', { 'Content-Type': 'text/html' })).status, 415, 'only video');
+    assert.equal((await put(0, 'HEADER')).status, 201);
+    assert.equal((await put(5, 'x')).status, 409, 'pieces come in order');
+    assert.equal((await put(1, 'piece one')).status, 201);
+
+    assert.equal((await view('')).status, 200);
+    assert.equal((await view('', null)).status, 403, 'no key, nothing');
+    assert.equal((await view('/1', `ffk_${'C'.repeat(43)}`)).status, 403, 'wrong key, nothing');
+    const info = await (await view('')).json();
+    assert.equal(info.mime, 'video/webm;codecs=vp8,opus');
+    assert.equal(info.last, 1);
+    assert.equal(await (await view('/0')).text(), 'HEADER');
+    assert.equal(await (await view('/1')).text(), 'piece one');
+
+    // Nothing in memory is readable without the key.
+    const held = env.app.cdn.live.streams.get(st.id);
+    assert.ok(!held.pieces.get(1).data.toString().includes('piece one'), 'pieces are kept encrypted');
+
+    // A viewer asking for the next piece waits for it.
+    const t0 = Date.now();
+    const waiting = view('/2');
+    setTimeout(() => put(2, 'piece two'), 300);
+    const w = await waiting;
+    assert.equal(await w.text(), 'piece two');
+    assert.ok(Date.now() - t0 >= 250, 'it waited for the piece');
+
+    assert.equal((await fetch(`${b}/cdn/live/${st.id}/end`, { method: 'POST', headers: { 'X-FF-Publish': st.publish } })).status, 200);
+    assert.equal((await view('/3')).status, 410, 'ended');
+    assert.equal((await put(3, 'late')).status, 409);
+
+    // Video uploads are not held to the public per-file size limit.
+    const up = (name, body, q = '') => fetch(`${b}/cdn/upload?name=${name}${q}`, { method: 'PUT', body });
+    assert.equal((await up('clip.bin', crypto.randomBytes(3000))).status, 413, 'ordinary files keep the limit');
+    assert.equal((await up('clip.mp4', crypto.randomBytes(3000), '&video=1&done=1')).status, 201, 'videos do not');
+  }, { publicFileMaxBytes: 2000 });
 });
 
 test('Blaze: host offers games, player is matched, signals relay both ways, sessions end cleanly', { timeout: 30000 }, async () => {
