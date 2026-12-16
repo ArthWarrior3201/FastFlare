@@ -163,7 +163,7 @@ export function createCdn({ config, log = () => {}, fetchImpl = fetch, verifyHum
   async function upload(req, res, url) {
     const q = url.searchParams;
     // Who may upload: the owner (FF_CDN_TOKEN), anyone holding a ticket from an earlier file in the
-    // same batch, or, for public uploads, anyone who passes the FastFlare human check.
+    // same batch, or, when public uploads are on, anyone (within the per-network daily limits below).
     const ticketText = req.headers['x-ff-ticket'] || q.get('ticket');
     const ticket = ticketText ? openTicket(ticketText) : null;
     if (ticketText && !ticket) throw httpError(403, 'ticket_expired');
@@ -171,9 +171,6 @@ export function createCdn({ config, log = () => {}, fetchImpl = fetch, verifyHum
     const owner = authorized(req) || !!(ticket && ticket.owner);
     if (!owner && !ticket) {
       if (!c.publicUpload) throw httpError(c.token ? 401 : 503, c.token ? 'unauthorized' : 'cdn_upload_disabled');
-      const human = req.headers['x-ff-captcha'] || q.get('captcha');
-      if (!human) throw httpError(403, 'human_check_required');
-      if (!verifyHuman(String(human))) throw httpError(403, 'human_check_failed');
     }
     const net = coarseIp(clientIp(req, config.trustProxy));
     const name = cleanName(q.get('name') || decodeURIComponent(String(req.headers['x-ff-name'] || '')));

@@ -740,29 +740,15 @@ test('the chunked downloader page is identical on the server and on Vercel', () 
   assert.equal(fs.readFileSync(path.join(root, 'docs/get.html'), 'utf8'), fs.readFileSync(path.join(root, 'vercel/get.html'), 'utf8'));
 });
 
-test('CDN public uploads: human check instead of a token, key only at the end, limits per network', { timeout: 60000 }, async () => {
+test('CDN public uploads: no token or captcha needed, key only at the end, limits per network', { timeout: 60000 }, async () => {
   await withCdn(async (env) => {
-    const human = async () => {
-      const core = loadWidgetCore();
-      const { challenge } = await (await j(env.base, '/captcha/challenge', { sitekey: 'ff_site_cdn' })).json();
-      const nonce = String(core.solve(`${challenge.id}.${challenge.salt}.`, challenge.difficulty, 0, 1e9));
-      const out = await (await j(env.base, '/captcha/verify', { sitekey: 'ff_site_cdn', challenge, nonce, signals: HUMAN, trace: humanTrace(), hp: '' })).json();
-      assert.ok(out.token, JSON.stringify(out));
-      return out.token;
-    };
     const up = (name, body, h = {}, q = '') => fetch(`${env.base}/cdn/upload?name=${name}${q}`, { method: 'PUT', headers: h, body });
 
-    let r = await up('a.txt', 'x');
-    assert.equal(r.status, 403);
-    assert.equal((await r.json()).error, 'human_check_required', 'no token and no human check: refused');
-
-    const tok = await human();
-    r = await up('a.txt', 'first file', { 'X-FF-Captcha': tok });
-    assert.equal(r.status, 201);
+    const r = await up('a.txt', 'first file');
+    assert.equal(r.status, 201, 'anyone can start an upload');
     const first = await r.json();
     assert.equal(first.key, undefined);
     assert.match(first.ticket, /^fft_/);
-    assert.equal((await up('b.txt', 'x', { 'X-FF-Captcha': tok })).status, 403, 'a human check works once');
     assert.equal((await up('b.txt', 'second file', { 'X-FF-Ticket': first.ticket })).status, 201, 'the rest of the batch uses the ticket');
     assert.equal((await up('c.txt', 'x', { 'X-FF-Ticket': first.ticket }, '&tier=vm')).status, 403, 'choosing a store is for the owner');
     assert.equal((await up('c.txt', 'x', { 'X-FF-Ticket': 'fft_' + 'A'.repeat(80) })).status, 403, 'forged tickets are refused');

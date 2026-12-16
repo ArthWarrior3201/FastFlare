@@ -54,7 +54,7 @@
   <p>The CDN runs on any FastFlare server (see the <a href="index.html">install guide</a>). With nothing else configured, files are stored on the server itself. GitHub storage and Vercel delivery are optional and can be added at any time.</p>
   <ol class="steps">
     <li><strong>Choose an owner token (for you only)</strong>
-      Visitors upload with the "I'm not a robot" check and per-network limits. The owner token skips both, lets you choose where a file is stored, and is needed to delete files and see usage. Keep it private.
+      Visitors can upload within per-network daily limits. The owner token skips the limits, lets you choose where a file is stored, and is needed to delete files and see usage. Keep it private.
 <pre><code>echo "FF_CDN_TOKEN=$(openssl rand -hex 24)" | sudo tee -a /etc/fastflare.env</code></pre>
     </li>
     <li><strong>GitHub (large files)</strong>
@@ -86,7 +86,7 @@
   <h2>Owner API</h2>
   <table>
     <tr><th>Request</th><th>What it does</th></tr>
-    <tr><td><code>PUT /cdn/upload?name=FILE</code></td><td>Upload one file (the request body). The first file of a batch needs the owner token (<code>Authorization: Bearer TOKEN</code>) or a FastFlare human-check token (<code>X-FF-Captcha</code>). It returns an upload ticket; send it as <code>X-FF-Ticket</code> with the rest of the batch. Add <code>&amp;done=1</code> to the last file to receive the key. The owner can add <code>&amp;tier=vm|github</code>.</td></tr>
+    <tr><td><code>PUT /cdn/upload?name=FILE</code></td><td>Upload one file (the request body). The first file of a batch is sent with the owner token (<code>Authorization: Bearer TOKEN</code>), or without it when public uploads are on (per-network daily limits apply). It returns an upload ticket; send it as <code>X-FF-Ticket</code> with the rest of the batch. Add <code>&amp;done=1</code> to the last file to receive the key. The owner can add <code>&amp;tier=vm|github</code>.</td></tr>
     <tr><td><code>POST /cdn/finish</code> with <code>X-FF-Ticket</code></td><td>Ends a batch and returns the key and link.</td></tr>
     <tr><td><code>PUT /cdn/upload?name=FILE&amp;bundle=ID</code> with <code>X-FF-Key</code></td><td>Adds a file to an existing upload.</td></tr>
     <tr><td><code>DELETE /cdn/ID[/NAME]</code></td><td>Removes a file or a whole upload. Owner token required.</td></tr>

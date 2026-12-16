@@ -48,7 +48,6 @@
     <div class="drop" id="drop" tabindex="0" role="button"><b>Drop files here</b>or click to choose. Up to 1 GB per file.</div>
     <input type="file" id="pick" multiple hidden>
     <ul class="files" id="queue"></ul>
-    <div id="u-human" style="margin:14px 0"></div>
     <button class="btn" id="u-go" disabled>Upload</button>
     <p class="msg" id="u-msg" role="status"></p>
     <div id="u-out" class="hidden">
@@ -85,8 +84,7 @@
   var ERR = {
     invalid_key: 'That key does not match this upload.', bundle_not_found: 'No upload with that ID.', not_found: 'No upload with that ID.',
     too_large: 'This file is larger than 1 GB.', storage_full: 'The service is full right now. Please try again later.',
-    name_required: 'This file name is not allowed.', human_check_required: 'Tick "I\'m not a robot" first.',
-    human_check_failed: 'The check expired. Tick "I\'m not a robot" again and press Upload.',
+    name_required: 'This file name is not allowed.', 
     daily_limit: 'Your network has reached today\'s upload limit. Please try again tomorrow.',
     ticket_expired: 'This upload took too long. Please start again.', cdn_upload_disabled: 'Uploads are paused right now.',
   };
@@ -112,24 +110,12 @@
   ['dragleave', 'drop'].forEach(function (t) { $('drop').addEventListener(t, function (e) { e.preventDefault(); $('drop').classList.remove('over'); }); });
   $('drop').addEventListener('drop', function (e) { addFiles(e.dataTransfer.files); });
 
-  var human = null, widget = null;
-  (function loadWidget() {
-    var s = document.createElement('script');
-    s.src = API + '/fastflare.js';
-    s.onload = function () { widget = window.FastFlare.render('#u-human', { sitekey: 'ff_site_cdn', api: API, callback: function (t) { human = t; } }); };
-    s.onerror = function () { $('u-msg').textContent = 'Uploads are unavailable right now. Please try again in a few minutes.'; $('u-msg').className = 'msg err'; };
-    document.head.appendChild(s);
-  })();
-
   function send(item, ctx) {
     return new Promise(function (resolve, reject) {
       var x = new XMLHttpRequest();
       x.open('PUT', API + '/cdn/upload?name=' + encodeURIComponent(item.file.name) + (!ctx.ticket && ctx.bundle ? '&bundle=' + encodeURIComponent(ctx.bundle) : ''));
       if (ctx.ticket) x.setRequestHeader('X-FF-Ticket', ctx.ticket);
-      else {
-        if (ctx.key) x.setRequestHeader('X-FF-Key', ctx.key);
-        x.setRequestHeader('X-FF-Captcha', human);
-      }
+      else if (ctx.key) x.setRequestHeader('X-FF-Key', ctx.key);
       var bar = item.li.querySelector('.bar i'), st = item.li.querySelector('.st');
       x.upload.onprogress = function (e) { if (e.lengthComputable) { bar.style.width = (e.loaded / e.total * 100) + '%'; st.textContent = e.loaded === e.total ? 'Encrypting…' : Math.round(e.loaded / e.total * 100) + '%'; } };
       x.onload = function () {
@@ -146,7 +132,6 @@
   $('u-go').onclick = function () {
     if (!ctx || !ctx.ticket) {
       ctx = { bundle: '', key: '', ticket: null };
-      if (!human) { $('u-msg').textContent = 'Tick "I\'m not a robot" first.'; $('u-msg').className = 'msg err'; return; }
     }
     $('u-go').disabled = true; $('u-msg').textContent = 'Uploading…'; $('u-msg').className = 'msg';
     var chain = Promise.resolve(), fails = 0;
@@ -156,8 +141,6 @@
       });
     });
     chain.then(function () {
-      human = null;
-      if (widget) widget.reset();
       if (fails) {
         $('u-msg').textContent = fails === 1 ? 'One file did not upload. Press Upload to try it again.' : fails + ' files did not upload. Press Upload to try them again.';
         $('u-msg').className = 'msg err'; $('u-go').disabled = false;
