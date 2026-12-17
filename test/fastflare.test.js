@@ -858,7 +858,7 @@ test('FastFlare Data: key-value, lists, counters and sets; secret and public key
     assert.deepEqual([list.items[0].value.text, list.more], ['Second', true], 'newest first, paged');
     list = await (await call('GET', `${id}/list/videos/123/comments?before=${list.items[0].id}`, undefined, P)).json();
     assert.equal(list.items[0].value.text, 'Nice drift');
-    assert.equal((await call('DELETE', `${id}/list/videos/123/comments/${c1.id}`, undefined, P)).status, 403, 'public key cannot delete');
+    assert.equal((await call('DELETE', `${id}/list/videos/123/comments/${c1.id}`, undefined, P)).status, 401, 'public key alone cannot delete (sign in first)');
     assert.equal((await call('DELETE', `${id}/list/videos/123/comments/${c1.id}`, undefined, S)).status, 200);
     assert.equal((await (await call('GET', `${id}/list/videos/123/comments`, undefined, P)).json()).items.length, 1);
 
@@ -897,6 +897,87 @@ test('FastFlare Data: key-value, lists, counters and sets; secret and public key
     assert.deepEqual(await (await call('GET', `${id}/kv/settings`, undefined, S)).json(), { theme: 'nebula' }, 'survives a restart');
     assert.equal((await call('DELETE', id, undefined, S)).status, 200);
     assert.equal((await call('GET', `${id}/kv/settings`, undefined, S)).status, 404);
+  });
+});
+
+test('FastFlare Data accounts: sign up and in, authors stamped by the server, delete your own, views once per viewer, batch reads, live chat', { timeout: 60000 }, async () => {
+  await withCdn(async (env) => {
+    const call = (m, p, body, h = {}) => fetch(env.base + '/data/' + p, {
+      method: m, headers: { ...h, ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}) }, body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    const st = await (await call('POST', 'new')).json();
+    const id = st.store, P = { 'X-FF-Key': st.publicKey }, S = { 'X-FF-Key': st.key };
+
+    // Sign up and sign in (public key), each giving a user token.
+    let r = await call('POST', `${id}/users/signup`, { username: 'Ravi', password: 'drift-king-1', name: 'Ravi K' }, P);
+    assert.equal(r.status, 201);
+    const ravi = await r.json();
+    assert.equal(ravi.user.username, 'ravi');
+    assert.match(ravi.token, /^ffu_/);
+    assert.equal((await call('POST', `${id}/users/signup`, { username: 'ravi', password: 'another-pass' }, P)).status, 409, 'username taken');
+    assert.equal((await call('POST', `${id}/users/signup`, { username: 'x', password: 'short' }, P)).status, 400);
+    const asha = await (await call('POST', `${id}/users/signup`, { username: 'asha', password: 'asha-password' }, P)).json();
+    assert.equal((await call('POST', `${id}/users/signin`, { username: 'ravi', password: 'wrong-password' }, P)).status, 401);
+    const again = await (await call('POST', `${id}/users/signin`, { username: 'RAVI', password: 'drift-king-1' }, P)).json();
+    const R = { ...P, 'X-FF-User': again.token }, A = { ...P, 'X-FF-User': asha.token };
+    assert.equal((await (await call('GET', `${id}/users/me`, undefined, R)).json()).user.name, 'Ravi K');
+    assert.equal((await call('GET', `${id}/users/me`, undefined, { ...P, 'X-FF-User': 'ffu_fake' })).status, 401);
+    // Passwords are not stored, not even encrypted.
+    const usersFile = fs.readFileSync(path.join(env.app.config.dataDir, 'data', id, 'users')).toString('latin1');
+    assert.ok(!usersFile.includes('drift-king-1') && !usersFile.includes('ravi'), 'users file is encrypted and has no passwords');
+
+    // Items are stamped by the server with their author; a client can't pretend to be someone else.
+    const c1 = await (await call('POST', `${id}/list/chat`, { text: 'hello', by: { id: 'usFAKEFAKE00', name: 'Admin' } }, R)).json();
+    assert.equal(c1.by.username, 'ravi');
+    const c2 = await (await call('POST', `${id}/list/chat`, { text: 'hi ravi' }, A)).json();
+    let items = (await (await call('GET', `${id}/list/chat`, undefined, P)).json()).items;
+    assert.deepEqual(items.map((x) => [x.by.username, x.value.text]), [['asha', 'hi ravi'], ['ravi', 'hello']]);
+
+    // Delete your own items only.
+    assert.equal((await call('DELETE', `${id}/list/chat/${c2.id}`, undefined, R)).status, 403, "can't delete someone else's");
+    assert.equal((await call('DELETE', `${id}/list/chat/${c1.id}`, undefined, R)).status, 200, 'can delete your own');
+    assert.equal((await call('DELETE', `${id}/list/chat/${c2.id}`, undefined, S)).status, 200, 'the secret key deletes anything');
+
+    // Views once per viewer: signed-in users, or a viewer id from the app.
+    for (const h of [R, R, A]) await call('POST', `${id}/count/videos/1/views`, { once: true }, h);
+    for (const v of ['device-1', 'device-1', 'device-2']) await call('POST', `${id}/count/videos/1/views`, { once: true, viewer: v }, P);
+    r = await (await call('POST', `${id}/count/videos/1/views`, { once: true }, R)).json();
+    assert.deepEqual([r.value, r.counted], [4, false]);
+    assert.equal((await call('POST', `${id}/count/videos/1/views`, { once: true }, P)).status, 400, 'needs a user or viewer id');
+
+    // Signed-in users subscribe as themselves (the member they send is ignored).
+    await call('POST', `${id}/set/channel/subs`, { member: 'someone-else' }, R);
+    await fetch(`${env.base}/data/${id}/kv/videos/1/meta`, { method: 'PUT', headers: { ...S, 'Content-Type': 'application/json' }, body: JSON.stringify({ title: 'Drift' }) });
+
+    // Several things in one request (with the signed-in user's own set membership).
+    await call('POST', `${id}/list/videos/1/comments`, { text: 'first' }, A);
+    const bt = await (await call('POST', `${id}/get`, { kv: ['videos/1/meta', 'missing'], counts: ['videos/1/views'], sets: ['channel/subs'], lists: [{ name: 'videos/1/comments', limit: 5 }] }, R)).json();
+    assert.deepEqual(bt.kv['videos/1/meta'].value, { title: 'Drift' });
+    assert.equal(bt.kv.missing, null);
+    assert.equal(bt.counts['videos/1/views'], 4);
+    assert.deepEqual(bt.sets['channel/subs'], { size: 1, has: true });
+    assert.equal(bt.lists['videos/1/comments'].items[0].by.username, 'asha');
+
+    // Live chat: wait for messages newer than the last one seen.
+    const last = (await (await call('POST', `${id}/list/live`, { text: 'one' }, R)).json()).id;
+    const t0 = Date.now();
+    const waiting = call('GET', `${id}/list/live?after=${last}&wait=10`, undefined, A);
+    setTimeout(() => call('POST', `${id}/list/live`, { text: 'two' }, A), 300);
+    const got = await (await waiting).json();
+    assert.deepEqual(got.items.map((x) => x.value.text), ['two']);
+    assert.ok(Date.now() - t0 >= 250 && Date.now() - t0 < 5000, 'answered as soon as the message came');
+
+    // Owner settings: only signed-in users may write; the owner lists and removes users.
+    await call('POST', `${id}/settings`, { usersOnly: true }, S);
+    assert.equal((await call('POST', `${id}/list/live`, { text: 'anon' }, P)).status, 401, 'signed-in users only');
+    assert.equal((await call('POST', `${id}/list/live`, { text: 'ok' }, R)).status, 201);
+    const users = (await (await call('GET', `${id}/users`, undefined, S)).json()).users;
+    assert.deepEqual(users.map((u) => u.username).sort(), ['asha', 'ravi']);
+    assert.equal((await call('GET', `${id}/users`, undefined, P)).status, 403);
+    assert.equal((await call('DELETE', `${id}/users/${ravi.user.id}`, undefined, S)).status, 200);
+    assert.equal((await call('GET', `${id}/users/me`, undefined, R)).status, 401, 'a removed user is signed out');
+    await call('POST', `${id}/users/signout`, undefined, A);
+    assert.equal((await call('GET', `${id}/users/me`, undefined, A)).status, 401, 'signed out');
   });
 });
 

@@ -44,13 +44,14 @@
 </header>
 <main>
   <h1>FastFlare Data</h1>
-  <p class="lead">A small data store for any website, app or game: the little things that don't belong on a CDN. Store settings, comments, view counts, subscribers and thumbnails with a few HTTP calls. No account, no captcha, no database to run, and everything is encrypted.</p>
+  <p class="lead">A small data store for any website, app or game: the little things that don't belong on a CDN. Store settings, comments, live chat, view counts, subscribers and thumbnails, with user accounts built in, using a few HTTP calls. Your app needs no server of its own. No account, no captcha, no database to run, and everything is encrypted.</p>
 
   <div class="cards">
     <div class="card"><b>Values</b><span>Settings, JSON, profiles, small images such as thumbnails. Up to 1 MB each.</span></div>
     <div class="card"><b>Lists</b><span>Comments, messages, feedback. Newest first, with paging.</span></div>
     <div class="card"><b>Counters</b><span>Views, likes, downloads, plays.</span></div>
     <div class="card"><b>Sets</b><span>Subscribers, followers, "liked by". Each member counts once.</span></div>
+    <div class="card"><b>Accounts</b><span>Sign-up and sign-in for your app's users. Posts are stamped with their author, and users can delete their own.</span></div>
   </div>
 
   <h2>Create a Store</h2>
@@ -63,30 +64,37 @@
         <span>Secret key</span><code id="o-key"></code><button class="btn ghost" data-copy="o-key">Copy</button>
         <span>Public key</span><code id="o-pub"></code><button class="btn ghost" data-copy="o-pub">Copy</button>
       </div>
-      <div class="note"><strong>Save your keys now.</strong> They are shown only once. The <b>secret key</b> controls everything: keep it on your own server and never put it in a web page or app. The <b>public key</b> is safe to put in a web page or app. By default it can read, add to lists, move counters by one, and join or leave sets.</div>
+      <div class="note"><strong>Save your keys now.</strong> They are shown only once. The <b>secret key</b> controls everything: keep it on your own server and never put it in a web page or app. The <b>public key</b> is safe to put in a web page or app. By default it can read, add to lists, move counters by one, join or leave sets, and sign users up and in.</div>
       <button class="btn ghost" id="o-save">Save Keys as a File</button>
     </div>
   </section>
 
   <h2>How to Use It</h2>
-  <p>Send the key in an <code>X-FF-Key</code> header. All addresses start with <code id="base-url">https://…/data/</code>, followed by your store ID. Names can contain letters, numbers and <code>. _ - : @ /</code>, so <code>videos/123/comments</code> works.</p>
+  <p>Send the key in an <code>X-FF-Key</code> header, and a signed-in user's token in an <code>X-FF-User</code> header. All addresses start with <code id="base-url">https://…/data/</code>, followed by your store ID. Names can contain letters, numbers and <code>. _ - : @ /</code>, so <code>videos/123/comments</code> works.</p>
   <table>
     <tr><th>Request</th><th>What it does</th><th>Key</th></tr>
     <tr><td><code>POST /data/new</code></td><td>Create a store. Returns its ID, secret key and public key.</td><td class="who">none</td></tr>
+    <tr><td><code>POST /data/ID/users/signup</code> <code>{"username","password","name"}</code></td><td>Create a user account (password at least 8 characters). Returns the user and a token.</td><td class="who">public or secret</td></tr>
+    <tr><td><code>POST /data/ID/users/signin</code> <code>{"username","password"}</code></td><td>Sign in. Returns the user and a token (valid 90 days).</td><td class="who">public or secret</td></tr>
+    <tr><td><code>GET /data/ID/users/me</code>, <code>POST /data/ID/users/signout</code></td><td>Who is signed in; sign out (the token stops working).</td><td class="who">public + user</td></tr>
+    <tr><td><code>GET /data/ID/users</code>, <code>DELETE /data/ID/users/USER</code></td><td>Every user; remove a user.</td><td class="who">secret</td></tr>
     <tr><td><code>PUT /data/ID/kv/NAME</code></td><td>Save a value (any type, up to 1 MB; its <code>Content-Type</code> is kept).</td><td class="who">secret</td></tr>
     <tr><td><code>GET /data/ID/kv/NAME</code></td><td>Read a value.</td><td class="who">public or secret</td></tr>
     <tr><td><code>GET /data/ID/kv?prefix=P</code></td><td>List value names.</td><td class="who">public or secret</td></tr>
     <tr><td><code>DELETE /data/ID/kv/NAME</code></td><td>Delete a value.</td><td class="who">secret</td></tr>
-    <tr><td><code>POST /data/ID/list/NAME</code></td><td>Add a JSON item (up to 16 KB). Returns its <code>id</code>.</td><td class="who">public or secret</td></tr>
-    <tr><td><code>GET /data/ID/list/NAME?limit=50&amp;before=ITEM</code></td><td>Read items, newest first.</td><td class="who">public or secret</td></tr>
-    <tr><td><code>DELETE /data/ID/list/NAME/ITEM</code></td><td>Remove an item (moderation).</td><td class="who">secret</td></tr>
-    <tr><td><code>POST /data/ID/count/NAME</code> <code>{"by":1}</code></td><td>Change a counter. The public key can only add or subtract 1.</td><td class="who">public or secret</td></tr>
+    <tr><td><code>POST /data/ID/list/NAME</code></td><td>Add a JSON item (up to 16 KB). When a user is signed in, the server adds <code>by</code> (their id, username and name), which can't be faked.</td><td class="who">public or secret</td></tr>
+    <tr><td><code>GET /data/ID/list/NAME?limit=50&amp;before=ITEM</code></td><td>Read items, newest first, each with its <code>by</code>.</td><td class="who">public or secret</td></tr>
+    <tr><td><code>GET /data/ID/list/NAME?after=ITEM&amp;wait=25</code></td><td>Live chat: items newer than <code>ITEM</code>, oldest first. If there are none yet, waits up to 30 seconds and answers the moment one arrives.</td><td class="who">public or secret</td></tr>
+    <tr><td><code>DELETE /data/ID/list/NAME/ITEM</code></td><td>Remove an item. Users can remove their own; the secret key removes anything.</td><td class="who">secret, or the author</td></tr>
+    <tr><td><code>POST /data/ID/count/NAME</code> <code>{"by":1}</code></td><td>Change a counter. The public key can only add or subtract 1. Add <code>"once":true</code> to count each signed-in user (or each <code>"viewer"</code> id you send) only once, for views.</td><td class="who">public or secret</td></tr>
     <tr><td><code>GET /data/ID/count/NAME</code></td><td>Read a counter.</td><td class="who">public or secret</td></tr>
-    <tr><td><code>POST /data/ID/set/NAME</code> <code>{"member":"u1","on":true}</code></td><td>Add (or with <code>"on":false</code> remove) a member.</td><td class="who">public or secret</td></tr>
+    <tr><td><code>POST /data/ID/set/NAME</code> <code>{"member":"u1","on":true}</code></td><td>Add (or with <code>"on":false</code> remove) a member. A signed-in user always adds or removes themselves.</td><td class="who">public or secret</td></tr>
     <tr><td><code>GET /data/ID/set/NAME?member=u1</code></td><td>How many members, and whether <code>u1</code> is one.</td><td class="who">public or secret</td></tr>
     <tr><td><code>GET /data/ID/set/NAME?list=1</code></td><td>Every member.</td><td class="who">secret</td></tr>
+    <tr><td><code>POST /data/ID/get</code> <code>{"kv":[…],"counts":[…],"sets":[…],"lists":[{"name","limit"}]}</code></td><td>Several things in one request: values, counters, set sizes (and whether you're in them) and the newest list items.</td><td class="who">public or secret</td></tr>
+    <tr><td><code>POST /data/ID/settings</code> <code>{"usersOnly":true}</code></td><td>Only signed-in users may post, count or join sets with the public key.</td><td class="who">secret</td></tr>
     <tr><td><code>GET /data/ID</code></td><td>What the store holds and how full it is.</td><td class="who">secret</td></tr>
-    <tr><td><code>POST /data/ID/public</code> <code>{"perms":["read"]}</code></td><td>Make a new public key with these permissions (<code>read</code>, <code>append</code>, <code>count</code>, <code>set</code>). The old one stops working.</td><td class="who">secret</td></tr>
+    <tr><td><code>POST /data/ID/public</code> <code>{"perms":["read"]}</code></td><td>Make a new public key with these permissions (<code>read</code>, <code>append</code>, <code>count</code>, <code>set</code>, <code>accounts</code>). The old one stops working.</td><td class="who">secret</td></tr>
     <tr><td><code>DELETE /data/ID</code></td><td>Delete the whole store.</td><td class="who">secret</td></tr>
   </table>
 
@@ -105,6 +113,31 @@ const { items } = await (await fetch(DATA + '/list/videos/123/comments?limit=20'
 await fetch(DATA + '/set/channel/subscribers', { method: 'POST', headers: { ...KEY, 'Content-Type': 'application/json' },
   body: JSON.stringify({ member: myUserId }) });</code></pre>
 
+  <h3>Example: accounts, a video page in one request, and live chat (public key, no server)</h3>
+<pre><code id="ex-acct">const DATA = 'https://…/data/ID';
+const H = (user) => ({ 'X-FF-Key': 'ffp_YOUR_PUBLIC_KEY', 'Content-Type': 'application/json', ...(user ? { 'X-FF-User': user } : {}) });
+
+// Sign up (or /users/signin): keep the token, e.g. in localStorage
+const { user, token } = await (await fetch(DATA + '/users/signup', { method: 'POST', headers: H(),
+  body: JSON.stringify({ username: 'ravi', password: 'a-long-password', name: 'Ravi' }) })).json();
+
+// Everything a video page needs, in one request
+const page = await (await fetch(DATA + '/get', { method: 'POST', headers: H(token), body: JSON.stringify({
+  kv: ['videos/123/meta'], counts: ['videos/123/views'], sets: ['channel/subscribers'],
+  lists: [{ name: 'videos/123/comments', limit: 20 }] }) })).json();
+
+// Count this viewer once, then post a comment (stamped with the user by the server)
+await fetch(DATA + '/count/videos/123/views', { method: 'POST', headers: H(token), body: JSON.stringify({ once: true }) });
+await fetch(DATA + '/list/videos/123/comments', { method: 'POST', headers: H(token), body: JSON.stringify({ text: 'Nice!' }) });
+
+// Live chat: ask for messages after the last one seen; the server answers as soon as one arrives
+let last = '';
+for (;;) {
+  const { items } = await (await fetch(DATA + '/list/live/chat?wait=25&after=' + last, { headers: H(token) })).json();
+  for (const m of items) { show(m.by?.name, m.value.text); last = m.id; }
+}</code></pre>
+  <p class="fine">Start the chat loop with the newest message's id (from <code>GET /list/live/chat?limit=1</code>), so it only receives new messages.</p>
+
   <h3>Example: save a thumbnail from your server (secret key)</h3>
 <pre><code id="ex-curl">curl -X PUT -H "X-FF-Key: ffd_YOUR_SECRET_KEY" -H "Content-Type: image/jpeg" \
   --data-binary @thumb.jpg "https://…/data/ID/kv/videos/123/thumb.jpg"</code></pre>
@@ -114,6 +147,7 @@ await fetch(DATA + '/set/channel/subscribers', { method: 'POST', headers: { ...K
     <div class="row">
       <label>Store ID<input id="t-id" placeholder="st…"></label>
       <label>Key<input id="t-key" type="password" placeholder="ffd_… or ffp_…"></label>
+      <label>User token (optional)<input id="t-user" type="password" placeholder="ffu_…"></label>
     </div>
     <div class="row">
       <label>Request<select id="t-m"><option>GET</option><option>POST</option><option>PUT</option><option>DELETE</option></select></label>
@@ -127,7 +161,8 @@ await fetch(DATA + '/set/channel/subscribers', { method: 'POST', headers: { ...K
   <h2>Limits and Privacy</h2>
   <ul>
     <li>Each store holds up to <b>50 MB</b>; values are up to <b>1 MB</b> and list items up to <b>16 KB</b>. For bigger files use the <a href="cdn.html">CDN</a>; for video use <a href="live-cdn.html">Live CDN</a>.</li>
-    <li>Writes with the public key are limited to 120 a minute per network, and each network can create 20 stores a day.</li>
+    <li>Writes with the public key are limited to 120 a minute per network, and each network can create 20 stores a day. Each store allows 30 sign-ups an hour per network, and 10 sign-in attempts a minute per username and network.</li>
+    <li>Passwords are kept only as one-way scrypt hashes; sign-in tokens last 90 days and only their fingerprints are kept.</li>
     <li>Everything is encrypted on the server's disk with a key unique to each store, and the server keeps only fingerprints of your keys. Set members are stored encrypted too, and only the secret key can list them.</li>
     <li>The public key is public by design: anyone who sees your web page can use it within its permissions. Give it only the permissions your page needs, and make a new one if it is abused.</li>
   </ul>
@@ -141,7 +176,7 @@ await fetch(DATA + '/set/channel/subscribers', { method: 'POST', headers: { ...K
   var ERR = { slow_down: 'Too many requests from your network. Please wait and try again.' };
   var errText = function (c) { return ERR[c] || (c ? 'Something went wrong (' + c + ').' : 'Could not connect. Check your connection and try again.'); };
   $('base-url').textContent = API + '/data/';
-  ['ex-web', 'ex-curl'].forEach(function (id) { $(id).textContent = $(id).textContent.replace(/https:\/\/…\/data\//g, API + '/data/'); });
+  ['ex-web', 'ex-acct', 'ex-curl'].forEach(function (id) { $(id).textContent = $(id).textContent.replace(/https:\/\/…\/data\//g, API + '/data/'); });
 
   $('mk').onclick = function () {
     $('mk').disabled = true;
@@ -150,7 +185,7 @@ await fetch(DATA + '/set/channel/subscribers', { method: 'POST', headers: { ...K
         $('o-id').textContent = j.store; $('o-key').textContent = j.key; $('o-pub').textContent = j.publicKey;
         $('mk-out').classList.remove('hidden'); $('mk-msg').textContent = 'Your store is ready.'; $('mk-msg').className = 'msg';
         $('t-id').value = j.store; $('t-key').value = j.key;
-        ['ex-web', 'ex-curl'].forEach(function (id) { $(id).textContent = $(id).textContent.replace(/\/data\/ID/g, '/data/' + j.store); });
+        ['ex-web', 'ex-acct', 'ex-curl'].forEach(function (id) { $(id).textContent = $(id).textContent.replace(/\/data\/ID/g, '/data/' + j.store); });
       })
       .catch(function (e) { $('mk-msg').textContent = e.message; $('mk-msg').className = 'msg err'; })
       .then(function () { $('mk').disabled = false; });
@@ -171,6 +206,7 @@ await fetch(DATA + '/set/channel/subscribers', { method: 'POST', headers: { ...K
     var id = $('t-id').value.trim(), m = $('t-m').value, p = $('t-path').value.trim();
     if (p && p[0] !== '/') p = '/' + p;
     var body = $('t-body').value, h = { 'X-FF-Key': $('t-key').value.trim() };
+    if ($('t-user').value.trim()) h['X-FF-User'] = $('t-user').value.trim();
     var o = { method: m, headers: h };
     if ((m === 'POST' || m === 'PUT') && body) {
       var isJson = true;
