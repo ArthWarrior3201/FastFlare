@@ -825,6 +825,88 @@ test('Live CDN: encrypted pieces need the key, only the broadcaster can send, vi
   }, { publicFileMaxBytes: 2000 });
 });
 
+test('Studio data: titles, thumbnails, comments, likes, views and channels; owners edit, key holders watch', { timeout: 60000 }, async () => {
+  await withCdn(async (env) => {
+    const b = env.base;
+    const J = (m, p, body, h = {}) => fetch(b + p, { method: m, headers: { 'Content-Type': 'application/json', ...h }, body: body === undefined ? undefined : JSON.stringify(body) });
+    // A video upload gives the uploader a manage token next to the key.
+    const vid = await (await fetch(`${b}/cdn/upload?name=clip.mp4&video=1&done=1`, { method: 'PUT', headers: { 'Content-Type': 'video/mp4' }, body: crypto.randomBytes(5000) })).json();
+    assert.match(vid.manage, /^ffm_/);
+    const item = vid.bundle, K = { 'X-FF-Key': vid.key }, O = { 'X-FF-Owner': vid.manage };
+    // A channel.
+    const ch = await (await J('POST', '/cdn/social/channel', { name: 'Bro Gaming', about: 'Racing games' })).json();
+    assert.match(ch.channel, /^ch/);
+
+    // Only the owner (with the key) edits; the key alone isn't enough, and nothing is readable without the key.
+    assert.equal((await J('PUT', `/cdn/social/item/${item}`, { title: 'x' }, K)).status, 403, 'key holders cannot edit');
+    assert.equal((await J('PUT', `/cdn/social/item/${item}`, { title: 'x' }, { ...O, 'X-FF-Key': `ffk_${'E'.repeat(43)}` })).status, 403, 'wrong key');
+    let r = await J('PUT', `/cdn/social/item/${item}`, { title: 'Forza drift', about: 'Secret notes', channel: ch.channel, channelOwner: ch.owner, link: `#video=${item}/clip.mp4` }, { ...O, ...K });
+    assert.equal(r.status, 200, await r.clone().text());
+    assert.equal((await J('PUT', `/cdn/social/item/${item}`, { channel: ch.channel, channelOwner: 'ffc_wrong' }, { ...O, ...K })).status, 403, 'listing needs the channel owner');
+    assert.equal((await fetch(`${b}/cdn/social/item/${item}`)).status, 403, 'no key, nothing');
+    let info = await (await fetch(`${b}/cdn/social/item/${item}`, { headers: K })).json();
+    assert.equal(info.title, 'Forza drift');
+    assert.equal(info.about, 'Secret notes');
+    assert.equal(info.channel.name, 'Bro Gaming');
+
+    // Thumbnail: owner uploads an image; key holders see it.
+    const png = Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex');
+    assert.equal((await fetch(`${b}/cdn/social/item/${item}/thumb`, { method: 'PUT', headers: { ...K, 'Content-Type': 'image/png' }, body: png })).status, 403);
+    assert.equal((await fetch(`${b}/cdn/social/item/${item}/thumb`, { method: 'PUT', headers: { ...O, ...K, 'Content-Type': 'text/html' }, body: png })).status, 415, 'images only');
+    assert.equal((await fetch(`${b}/cdn/social/item/${item}/thumb`, { method: 'PUT', headers: { ...O, ...K, 'Content-Type': 'image/png' }, body: png })).status, 200);
+    r = await fetch(`${b}/cdn/social/item/${item}/thumb`, { headers: K });
+    assert.equal(r.headers.get('content-type'), 'image/png');
+    assert.ok(Buffer.from(await r.arrayBuffer()).equals(png));
+    assert.equal((await fetch(`${b}/cdn/social/item/${item}/thumb`)).status, 403);
+
+    // Comments: key holders post and read; only the owner removes.
+    const cm = await (await J('POST', `/cdn/social/item/${item}/comments`, { name: 'Ravi', text: 'Nice drift bro' }, K)).json();
+    await J('POST', `/cdn/social/item/${item}/comments`, { text: 'Second!' }, K);
+    assert.equal((await J('POST', `/cdn/social/item/${item}/comments`, { text: 'hi' })).status, 403, 'commenting needs the key');
+    let list = (await (await fetch(`${b}/cdn/social/item/${item}/comments`, { headers: K })).json()).comments;
+    assert.deepEqual(list.map((c) => [c.name, c.text]), [['Viewer', 'Second!'], ['Ravi', 'Nice drift bro']]);
+    assert.equal((await fetch(`${b}/cdn/social/item/${item}/comments/${cm.id}`, { method: 'DELETE', headers: K })).status, 403);
+    assert.equal((await fetch(`${b}/cdn/social/item/${item}/comments/${cm.id}`, { method: 'DELETE', headers: O })).status, 200);
+    list = (await (await fetch(`${b}/cdn/social/item/${item}/comments`, { headers: K })).json()).comments;
+    assert.equal(list.length, 1);
+    // Private parts are encrypted on disk.
+    const raw = fs.readFileSync(path.join(env.app.config.cdn.dir, 'social', 'items', item + '.json'), 'utf8');
+    assert.ok(!raw.includes('Second!') && !raw.includes('Secret notes') && !raw.includes('Forza drift'), 'stored encrypted');
+
+    // Likes, views and subscribers count each browser once.
+    const A = 'clientA_0123456789abcdef', B = 'clientB_0123456789abcdef';
+    await J('POST', `/cdn/social/item/${item}/like`, { client: A }, K);
+    await J('POST', `/cdn/social/item/${item}/like`, { client: A }, K);
+    assert.equal((await (await J('POST', `/cdn/social/item/${item}/like`, { client: B }, K)).json()).likes, 2);
+    assert.equal((await (await J('POST', `/cdn/social/item/${item}/like`, { client: B, on: false }, K)).json()).likes, 1);
+    for (const c of [A, A, B]) await J('POST', `/cdn/social/item/${item}/view`, { client: c }, K);
+    await J('POST', `/cdn/social/channel/${ch.channel}/subscribe`, { client: A });
+    await J('POST', `/cdn/social/channel/${ch.channel}/subscribe`, { client: A });
+    info = await (await fetch(`${b}/cdn/social/item/${item}?client=${A}`, { headers: K })).json();
+    assert.deepEqual([info.likes, info.liked, info.views, info.comments, info.thumb, info.channel.subscribers, info.channel.subscribed], [1, true, 2, 1, true, 1, true]);
+
+    // The channel page is public: name, subscribers and the listed videos' titles and links.
+    let pub = await (await fetch(`${b}/cdn/social/channel/${ch.channel}?client=${B}`)).json();
+    assert.equal(pub.subscribers, 1);
+    assert.equal(pub.subscribed, false);
+    assert.deepEqual(pub.items.map((x) => [x.title, x.kind, x.link]), [['Forza drift', 'video', `#video=${item}/clip.mp4`]]);
+    assert.equal((await J('PATCH', `/cdn/social/channel/${ch.channel}`, { name: 'x' })).status, 403);
+    assert.equal((await (await J('PATCH', `/cdn/social/channel/${ch.channel}`, { name: 'Bro Racing' }, { 'X-FF-Owner': ch.owner })).json()).name, 'Bro Racing');
+
+    // Live streams: the broadcaster's publish token is the owner token.
+    const st = await (await fetch(`${b}/cdn/live/start`, { method: 'POST' })).json();
+    assert.equal((await J('PUT', `/cdn/social/item/${st.id}`, { title: 'Live now', channel: ch.channel, channelOwner: ch.owner, link: `#live=${st.id}` }, { 'X-FF-Owner': st.publish, 'X-FF-Key': st.key })).status, 200);
+    pub = await (await fetch(`${b}/cdn/social/channel/${ch.channel}`)).json();
+    assert.deepEqual(pub.items.map((x) => x.kind).sort(), ['live', 'video']);
+
+    // Deleting the video removes its details and its channel listing.
+    assert.equal((await fetch(`${b}/cdn/${item}`, { method: 'DELETE', headers: { Authorization: 'Bearer owner-token' } })).status, 200);
+    pub = await (await fetch(`${b}/cdn/social/channel/${ch.channel}`)).json();
+    assert.deepEqual(pub.items.map((x) => x.kind), ['live']);
+    assert.equal((await fetch(`${b}/cdn/social/item/${item}`, { headers: K })).status, 404);
+  });
+});
+
 test('Blaze: host offers games, player is matched, signals relay both ways, sessions end cleanly', { timeout: 30000 }, async () => {
   const fakeSteam = async (u) => ({ ok: true, json: async () => ({ items: [{ id: 570, name: 'Dota 2', type: 'app' }, { id: 730, name: 'Counter-Strike 2', type: 'app' }] }) });
   const app = await createApp({ quiet: true, port: 0, host: '127.0.0.1', ntp: { enabled: false }, blazePollMs: 400, fetchImpl: fakeSteam, envtime: { providers: [{ host: 'a' }, { host: 'b' }, { host: 'c' }], pollMs: 60000 }, timeQuery: () => Promise.resolve({ offsetMs: 0, rttMs: 5 }) });

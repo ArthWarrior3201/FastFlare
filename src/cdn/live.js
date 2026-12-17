@@ -26,7 +26,7 @@ export const LIVE_ID = /^lv[A-Za-z0-9_-]{14}$/;
 const MIME_RE = /^(video|audio)\/(webm|mp4|x-matroska)(;[ a-z0-9=.,"-]*)?$/i;
 const DAY = 24 * 60 * 60 * 1000;
 
-export function createLive({ dir, maxActive = 50, pieceMax = 16 * 1048576, keepDays = 30, maxBytes = 20 * 1073741824, idleMs = 2 * 60 * 1000, waitMs = 8000 } = {}) {
+export function createLive({ dir, onDrop = () => {}, maxActive = 50, pieceMax = 16 * 1048576, keepDays = 30, maxBytes = 20 * 1073741824, idleMs = 2 * 60 * 1000, waitMs = 8000 } = {}) {
   if (!dir) throw new Error('live: dir is required');
   fs.mkdirSync(dir, { recursive: true });
   const streams = new Map();
@@ -67,6 +67,7 @@ export function createLive({ dir, maxActive = 50, pieceMax = 16 * 1048576, keepD
     streams.delete(id);
     fs.rmSync(folder(id), { recursive: true, force: true });
     events.emit(id);
+    try { onDrop(id); } catch {}
   }
   function finish(id, s) {
     if (s.ended) return;

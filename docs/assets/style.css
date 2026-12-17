@@ -70,11 +70,11 @@ th { color: var(--muted); font-weight: 600; font-size: 13px; text-transform: upp
 }
 .btn:disabled { opacity: 0.5; cursor: not-allowed; }
 .btn.ghost { background: transparent; color: var(--text); border: 1px solid var(--line); }
-input, select {
+input, select, textarea {
   font: inherit; color: var(--text); background: #0a0d26; border: 1px solid var(--line);
   border-radius: 10px; padding: 10px 12px; min-width: 0;
 }
-input:focus, select:focus, .btn:focus-visible { outline: 2px solid var(--violet); outline-offset: 2px; }
+input:focus, select:focus, textarea:focus, .btn:focus-visible { outline: 2px solid var(--violet); outline-offset: 2px; }
 label { display: block; color: var(--muted); font-size: 13px; margin-bottom: 4px; }
 footer { text-align: center; color: var(--muted); padding: 32px; font-size: 14px; border-top: 1px solid var(--line); }
 
