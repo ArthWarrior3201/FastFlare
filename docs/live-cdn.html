@@ -37,25 +37,6 @@
   .player input[type=range] { flex: 1; accent-color: var(--flare); min-width: 60px; }
   .pbtn { border: 1px solid var(--line); background: var(--panel); color: var(--text); border-radius: 8px; padding: 5px 10px; font-size: 14px; cursor: pointer; min-width: 40px; }
   .pbtn.live { font-weight: 700; font-size: 12px; letter-spacing: .05em; color: var(--muted); }
-  .vtitle { margin: 14px 0 4px; font-size: 22px; }
-  .meta { color: var(--muted); font-size: 14px; margin-bottom: 10px; }
-  .chrow { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 10px 0; }
-  .chrow a { font-weight: 700; color: var(--text); }
-  .about { white-space: pre-wrap; color: var(--text); background: var(--panel); border-radius: 10px; padding: 10px 12px; font-size: 14px; }
-  .about:empty { display: none; }
-  .pbtn.on { border-color: var(--flare); color: var(--flare); }
-  .small { padding: 6px 14px; font-size: 14px; }
-  .btn.subbed { background: var(--panel); color: var(--text); border: 1px solid var(--line); }
-  #c-form { display: grid; gap: 8px; margin: 10px 0; }
-  #c-form textarea { min-height: 60px; resize: vertical; font: inherit; width: 100%; box-sizing: border-box; }
-  #c-form input { width: 100%; box-sizing: border-box; }
-  #c-form button { justify-self: start; }
-  .comments { list-style: none; padding: 0; margin: 0; }
-  .comments li { padding: 10px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
-  .comments li span { color: var(--muted); font-size: 12px; margin-left: 6px; }
-  .comments li p { margin: 4px 0 0; white-space: pre-wrap; }
-  .chlist { list-style: none; padding: 0; margin: 10px 0 0; }
-  .chlist li { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line); }
   .pbtn.live.on { background: #e5262f; color: #fff; border-color: #e5262f; }
 </style>
 </head>
@@ -69,7 +50,7 @@
     <a href="blaze.html">Blaze</a>
     <a href="cdn.html">CDN</a>
     <a href="live-cdn.html" aria-current="page">Live CDN</a>
-    <a href="studio.html">Studio</a>
+    <a href="data.html">Data</a>
     <a href="envtime.html">Time Server (NTP)</a>
   </nav>
 </header>
@@ -102,32 +83,6 @@
       <button class="pbtn" id="w-full" aria-label="Full screen">⛶</button>
     </div>
     <p class="msg" id="w-msg" role="status"></p>
-    <div id="w-info" class="hidden">
-      <h2 class="vtitle" id="w-title"></h2>
-      <div class="meta" id="w-meta"></div>
-      <div class="chrow hidden" id="w-ch">
-        <a id="w-chname" href="#"></a><span class="stats" id="w-chsubs"></span>
-        <button class="btn small" id="w-sub">Subscribe</button>
-      </div>
-      <div class="btns"><button class="pbtn" id="w-like" aria-label="Like">👍 <span id="w-likes">0</span></button></div>
-      <p class="about" id="w-about"></p>
-      <h3>Comments <span class="stats" id="w-ncom"></span></h3>
-      <form id="c-form">
-        <input id="c-name" maxlength="40" placeholder="Your name (optional)">
-        <textarea id="c-text" maxlength="1000" placeholder="Add a comment" required></textarea>
-        <button class="btn small" type="submit">Comment</button>
-      </form>
-      <ul class="comments" id="c-list"></ul>
-    </div>
-  </section>
-
-  <!-- ---- A channel's page ---- -->
-  <section class="tool hidden" id="tab-channel">
-    <h2 class="vtitle" id="chp-name"></h2>
-    <div class="chrow"><span class="stats" id="chp-subs"></span><button class="btn small" id="chp-sub">Subscribe</button></div>
-    <p class="about" id="chp-about"></p>
-    <ul class="chlist" id="chp-list"></ul>
-    <p class="msg" id="chp-msg" role="status"></p>
   </section>
 
   <!-- ---- Upload a video or short ---- -->
@@ -146,7 +101,7 @@
         <span>Link</span><code id="v-link"></code><button class="btn ghost" data-copy="v-link">Copy</button>
         <span>Key</span><code id="v-key"></code><button class="btn ghost" data-copy="v-key">Copy</button>
       </div>
-      <div class="note"><strong>Save your key now.</strong> Viewers open the link and enter the key. The link alone plays nothing. Add a title, description and thumbnail in <a href="studio.html">Studio</a>.</div>
+      <div class="note"><strong>Save your key now.</strong> Viewers open the link and enter the key. The link alone plays nothing.</div>
     </div>
   </section>
 
@@ -168,7 +123,7 @@
         <span>Link</span><code id="l-link"></code><button class="btn ghost" data-copy="l-link">Copy</button>
         <span>Key</span><code id="l-key"></code><button class="btn ghost" data-copy="l-key">Copy</button>
       </div>
-      <div class="note"><strong>Share both.</strong> Viewers open the link and enter the key; they can rewind to the start while you're live. When you end the stream it stays watchable as a recording with the same link and key. Add a title and thumbnail in <a href="studio.html">Studio</a>.</div>
+      <div class="note"><strong>Share both.</strong> Viewers open the link and enter the key; they can rewind to the start while you're live. When you end the stream it stays watchable as a recording with the same link and key.</div>
     </div>
   </section>
 
@@ -198,31 +153,10 @@
   var size = function (n) { return n < 1048576 ? (n / 1024).toFixed(1) + ' KB' : n < 1073741824 ? (n / 1048576).toFixed(1) + ' MB' : (n / 1073741824).toFixed(2) + ' GB'; };
   function json(r) { return r.json().catch(function () { return {}; }).then(function (j) { if (!r.ok) { var e = new Error(errText(j.error)); e.code = j.error; e.status = r.status; throw e; } return j; }); }
 
-  // ---- This browser: a random id (counts each viewer, like and subscriber once) and, for
-  // creators, the videos and streams made here (shown in Studio).
-  var store = {
-    get: function (k, d) { try { return JSON.parse(localStorage.getItem(k)) || d; } catch (e) { return d; } },
-    set: function (k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} },
-  };
-  var client = store.get('ff.client', '');
-  if (!/^[A-Za-z0-9_-]{16,64}$/.test(client)) { client = Array.from(crypto.getRandomValues(new Uint8Array(16)), function (b) { return ('0' + b.toString(16)).slice(-2); }).join(''); store.set('ff.client', client); }
-  function remember(it) {
-    it.added = Date.now();
-    store.set('ff.studio.items', store.get('ff.studio.items', []).filter(function (x) { return x.item !== it.item; }).concat(it));
-  }
-  var esc = function (t) { var d = document.createElement('div'); d.textContent = t; return d.innerHTML; };
-  var ago = function (t) { var d = (Date.now() - t) / 1000; return d < 60 ? 'just now' : d < 3600 ? Math.floor(d / 60) + ' min ago' : d < 86400 ? Math.floor(d / 3600) + ' h ago' : new Date(t).toLocaleDateString(); };
-  var count = function (n, one, many) { return n + ' ' + (n === 1 ? one : many); };
-  var sapi = function (m, p, body, h) {
-    var o = { method: m, headers: Object.assign({}, h || {}), cache: 'no-store' };
-    if (body !== undefined) { o.headers['Content-Type'] = 'application/json'; o.body = JSON.stringify(body); }
-    return fetch(API + '/cdn/social' + p, o).then(json);
-  };
-
   // ---- Tabs ----
   function tab(name) {
     document.querySelectorAll('[data-tab]').forEach(function (b) { b.setAttribute('aria-selected', String(b.dataset.tab === name)); });
-    ['live', 'video', 'watch', 'channel'].forEach(function (t) { $('tab-' + t).classList.toggle('hidden', t !== name); });
+    ['live', 'video', 'watch'].forEach(function (t) { $('tab-' + t).classList.toggle('hidden', t !== name); });
   }
   document.querySelectorAll('[data-tab]').forEach(function (b) { b.onclick = function () { tab(b.dataset.tab); }; });
   document.querySelectorAll('[data-copy]').forEach(function (b) {
@@ -271,7 +205,6 @@
       rec.onerror = function () { stopLive('Recording stopped unexpectedly.'); };
       rec.start(1000);
       $('l-link').textContent = PAGE + '#live=' + s.id;
-      remember({ item: s.id, kind: 'live', name: 'Live stream ' + new Date().toLocaleString(), key: s.key, owner: s.publish, link: PAGE + '#live=' + s.id });
       $('l-key').textContent = s.key;
       $('l-out').classList.remove('hidden');
       $('l-badge').textContent = 'LIVE'; $('l-badge').className = 'badge on';
@@ -342,7 +275,6 @@
       $('v-go').disabled = false;
       if (x.status !== 201 || !j.key) { msg('v-msg', errText(j.error), true); return; }
       $('v-link').textContent = PAGE + '#video=' + j.bundle + '/' + encodeURIComponent(vfile.name);
-      if (j.manage) remember({ item: j.bundle, kind: 'video', name: vfile.name, key: j.key, owner: j.manage, link: PAGE + '#video=' + j.bundle + '/' + encodeURIComponent(vfile.name) });
       $('v-key').textContent = j.key;
       $('v-out').classList.remove('hidden');
       msg('v-msg', 'Done. Your video is encrypted and ready to stream.');
@@ -369,9 +301,7 @@
     if (player) { player.stop(); player = null; }
     $('w-go').disabled = true;
     msg('w-msg', 'Checking the key…');
-    $('w-info').classList.add('hidden'); v.removeAttribute('poster'); cur = null;
     (t.live ? watchLive(t.live, key) : watchVideo(t.bundle, t.name, key))
-      .then(function () { details(t.live || t.bundle, key, t.name); })
       .catch(function (err) { msg('w-msg', err.message, true); })
       .then(function () { $('w-go').disabled = false; });
   };
@@ -591,88 +521,8 @@
   }
   window.addEventListener('pagehide', function () { if (player) player.stop(); });
 
-  // ---- Under the player: title, channel, likes, views, description, comments ----
-  var cur = null;
-  function details(item, key, name) {
-    var K = { 'X-FF-Key': key };
-    cur = { item: item, K: K };
-    $('w-title').textContent = name || '';
-    sapi('POST', '/item/' + item + '/view', { client: client }, K).catch(function () {});
-    return sapi('GET', '/item/' + item + '?client=' + client, undefined, K).then(function (j) {
-      if (!cur || cur.item !== item) return;
-      $('w-info').classList.remove('hidden');
-      if (j.title) $('w-title').textContent = j.title;
-      $('w-meta').textContent = count(j.views, 'view', 'views');
-      $('w-about').textContent = j.about || '';
-      $('w-likes').textContent = j.likes; $('w-like').classList.toggle('on', j.liked); cur.liked = j.liked;
-      $('w-ch').classList.toggle('hidden', !j.channel);
-      if (j.channel) {
-        cur.channel = j.channel.channel; cur.subbed = j.channel.subscribed;
-        $('w-chname').textContent = j.channel.name; $('w-chname').href = '#channel=' + j.channel.channel;
-        $('w-chsubs').textContent = count(j.channel.subscribers, 'subscriber', 'subscribers');
-        subButton($('w-sub'), j.channel.subscribed);
-      }
-      // The thumbnail is the cover image until the video starts.
-      if (j.thumb && player && !player.live) fetch(API + '/cdn/social/item/' + item + '/thumb', { headers: K }).then(function (r) { return r.ok ? r.blob() : null; }).then(function (b) { if (b && cur && cur.item === item) v.poster = URL.createObjectURL(b); });
-      loadComments();
-    }).catch(function () {});
-  }
-  function subButton(b, on) { b.textContent = on ? 'Subscribed' : 'Subscribe'; b.classList.toggle('subbed', on); }
-  function loadComments() {
-    if (!cur) return;
-    sapi('GET', '/item/' + cur.item + '/comments', undefined, cur.K).then(function (j) {
-      $('w-ncom').textContent = j.comments.length ? '(' + j.comments.length + ')' : '';
-      $('c-list').innerHTML = j.comments.map(function (c) { return '<li><b>' + esc(c.name) + '</b><span>' + ago(c.t) + '</span><p>' + esc(c.text) + '</p></li>'; }).join('');
-    }).catch(function () {});
-  }
-  try { $('c-name').value = localStorage.getItem('ff.name') || ''; } catch (e) {}
-  $('c-form').onsubmit = function (e) {
-    e.preventDefault();
-    if (!cur) return;
-    var name = $('c-name').value.trim();
-    try { localStorage.setItem('ff.name', name); } catch (x) {}
-    sapi('POST', '/item/' + cur.item + '/comments', { name: name, text: $('c-text').value }, cur.K).then(function () { $('c-text').value = ''; loadComments(); })
-      .catch(function (err) { msg('w-msg', err.message, true); });
-  };
-  $('w-like').onclick = function () {
-    if (!cur) return;
-    sapi('POST', '/item/' + cur.item + '/like', { client: client, on: !cur.liked }, cur.K).then(function (j) { cur.liked = j.liked; $('w-likes').textContent = j.likes; $('w-like').classList.toggle('on', j.liked); }).catch(function () {});
-  };
-  function toggleSub(id, on) { return sapi('POST', '/channel/' + id + '/subscribe', { client: client, on: on }); }
-  $('w-sub').onclick = function () {
-    if (!cur || !cur.channel) return;
-    toggleSub(cur.channel, !cur.subbed).then(function (j) { cur.subbed = j.subscribed; subButton($('w-sub'), j.subscribed); $('w-chsubs').textContent = count(j.subscribers, 'subscriber', 'subscribers'); });
-  };
-
-  // ---- A channel's page: name, subscribers, and the videos and streams it lists ----
-  var chId = null, chSub = false;
-  function showChannel(id) {
-    chId = id; tab('channel');
-    sapi('GET', '/channel/' + id + '?client=' + client).then(function (c) {
-      $('chp-name').textContent = c.name; $('chp-about').textContent = c.about || '';
-      $('chp-subs').textContent = count(c.subscribers, 'subscriber', 'subscribers');
-      chSub = c.subscribed; subButton($('chp-sub'), c.subscribed);
-      $('chp-list').innerHTML = c.items.length ? '' : '<li>No videos yet.</li>';
-      c.items.forEach(function (x) {
-        var li = document.createElement('li');
-        li.innerHTML = '<span><b></b> <span class="stats"></span></span><button class="btn ghost small">Watch</button>';
-        li.querySelector('b').textContent = x.title;
-        li.querySelector('.stats').textContent = (x.kind === 'live' ? 'Live · ' : '') + ago(x.added);
-        li.querySelector('button').onclick = function () {
-          tab('watch'); $('w-link').value = PAGE + (x.link || (x.kind === 'live' ? '#live=' + x.item : ''));
-          $('w-key').value = ''; $('w-key').focus(); msg('w-msg', 'Enter the key for "' + x.title + '". Ask the channel for it if you don\'t have it.');
-        };
-        $('chp-list').appendChild(li);
-      });
-    }).catch(function (e) { msg('chp-msg', e.message, true); });
-  }
-  $('chp-sub').onclick = function () { toggleSub(chId, !chSub).then(function (j) { chSub = j.subscribed; subButton($('chp-sub'), j.subscribed); $('chp-subs').textContent = count(j.subscribers, 'subscriber', 'subscribers'); }); };
-  window.addEventListener('hashchange', function () { var m = location.hash.match(/^#channel=(ch[A-Za-z0-9_-]{12})$/); if (m) showChannel(m[1]); });
-
-  // A shared link opens straight on the right view.
-  var cm = location.hash.match(/^#channel=(ch[A-Za-z0-9_-]{12})$/);
-  if (cm) showChannel(cm[1]);
-  else if (/^#(live|video)=/.test(location.hash)) { tab('watch'); $('w-link').value = location.href; $('w-key').focus(); }
+  // A shared link opens straight on the Watch tab with the link filled in.
+  if (/^#(live|video)=/.test(location.hash)) { tab('watch'); $('w-link').value = location.href; $('w-key').focus(); }
 })();
 </script>
 </body>

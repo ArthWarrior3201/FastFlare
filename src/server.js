@@ -8,6 +8,7 @@ import { CORS, send, readBody, clientIp, httpError } from './util.js';
 import { createCaptcha } from './captcha.js';
 import { createSiteRegistry } from './sites.js';
 import { createCdn } from './cdn/cdn.js';
+import { createDataStore } from './data/store.js';
 import { createGameCloud } from './gamecloud.js';
 import { EnvTime, formatTime } from './envtime.js';
 import { startNtpServer } from './ntp.js';
@@ -63,6 +64,14 @@ export async function createApp(overrides = {}) {
   } catch (e) {
     console.error(`FastFlare CDN is off: ${e.message}. Set FF_DATA_DIR to a folder the service can write to.`);
     cdn = { handle: () => { throw httpError(503, 'cdn_unavailable'); } };
+  }
+  // FastFlare Data: small things for any site or app (settings, lists, counters, sets).
+  let dataStore;
+  try {
+    dataStore = createDataStore({ dir: path.join(config.dataDir, 'data') });
+  } catch (e) {
+    console.error(`FastFlare Data is off: ${e.message}.`);
+    dataStore = { handle: () => { throw httpError(503, 'data_unavailable'); } };
   }
   const gamecloud = createGameCloud({ log, fetchImpl: overrides.fetchImpl, pollMs: overrides.blazePollMs, turn: config.blaze });
   const envtime = new EnvTime({ ...config.envtime, query: overrides.timeQuery, log });
@@ -188,6 +197,7 @@ export async function createApp(overrides = {}) {
       }
       // --- CDN: encrypted file bundles ---------------------------------------------------------
       if (p.startsWith('/cdn/')) return await cdn.handle(req, res, url);
+      if (p.startsWith('/data/')) return await dataStore.handle(req, res, url);
 
       // --- Blaze: matchmaking and connection set-up for peer-to-peer game streaming ----------
       if (p.startsWith('/blaze/')) return await gamecloud.handle(req, res, url, ip);

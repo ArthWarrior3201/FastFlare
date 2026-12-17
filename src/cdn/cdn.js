@@ -23,7 +23,6 @@ import * as F from './format.js';
 import { localStore, githubStore, partCache } from './stores.js';
 import { pickRoute, rangeSpan } from './route.js';
 import { createLive } from './live.js';
-import { createSocial } from './social.js';
 
 const MB = 1024 * 1024;
 const ID_RE = /^[A-Za-z0-9_-]{16}$/;
@@ -54,22 +53,7 @@ const VIDEO_EXT = /\.(mp4|m4v|webm|mov|mkv|ogv)$/i;
 
 export function createCdn({ config, log = () => {}, fetchImpl = fetch, verifyHuman = () => false }) {
   const c = config.cdn;
-  const live = createLive({ dir: path.join(c.dir, 'live'), keepDays: c.liveKeepDays, maxBytes: c.liveMaxBytes, onDrop: (id) => social.forget(id) });
-  const sha = (t) => crypto.createHash('sha256').update(String(t)).digest('hex');
-  const sameHex = (a, b) => typeof a === 'string' && typeof b === 'string' && a.length === b.length && crypto.timingSafeEqual(Buffer.from(a), Buffer.from(b));
-  // Studio data (titles, thumbnails, comments, likes, views, channels) for videos and streams.
-  const social = createSocial({
-    dir: path.join(c.dir, 'social'),
-    secret: config.secret,
-    keyCheckFor: async (id) => (id.startsWith('lv') ? live.streams.get(id)?.check : (await loadBundle(id).catch(() => null))?.keyCheck) || null,
-    // The owner: a stream's publish token, or the manage token given when a video was uploaded.
-    ownerOk: async (id, token) => {
-      if (id.startsWith('lv')) { const s = live.streams.get(id); return !!s && sameHex(sha(token), s.publish); }
-      const b = await loadBundle(id).catch(() => null);
-      return !!(b && b.manage) && sameHex(sha(token), b.manage);
-    },
-    isAdmin: (req) => authorized(req),
-  });
+  const live = createLive({ dir: path.join(c.dir, 'live'), keepDays: c.liveKeepDays, maxBytes: c.liveMaxBytes });
   const root = c.dir;
   const dirs = { bundles: path.join(root, 'bundles'), store: path.join(root, 'store'), cache: path.join(root, 'cache'), tmp: path.join(root, 'tmp') };
   for (const d of Object.values(dirs)) fs.mkdirSync(d, { recursive: true, mode: 0o700 });
@@ -198,9 +182,6 @@ export function createCdn({ config, log = () => {}, fetchImpl = fetch, verifyHum
     if (!name) throw httpError(400, 'name_required');
     const declared = Number(req.headers['content-length'] || q.get('size') || 0);
     const video = q.get('video') === '1' && VIDEO_EXT.test(name);
-    // A new video upload gets a manage token: it lets the uploader edit the title, thumbnail and
-    // comments in FastFlare Studio (people who only have the key can watch, not edit).
-    const manage = video && !q.get('bundle') && !req.headers['x-ff-ticket'] ? 'ffm_' + crypto.randomBytes(24).toString('base64url') : null;
     const limit = owner || video ? c.maxBytes : Math.min(c.maxBytes, c.publicFileMaxBytes);
     if (declared > limit) throw httpError(413, 'too_large');
     if (!owner) {
@@ -300,7 +281,6 @@ export function createCdn({ config, log = () => {}, fetchImpl = fetch, verifyHum
 
       const replaced = await withLock(bundleId, async () => {
         const b = (await loadBundle(bundleId)) || { id: bundleId, keyCheck: F.keyCheck(keyRaw), created: file.created, files: [] };
-        if (manage) b.manage = sha(manage);
         const old = b.files.filter((x) => x.name === name);
         b.files = b.files.filter((x) => x.name !== name).concat(file);
         await saveBundle(b);
@@ -323,7 +303,6 @@ export function createCdn({ config, log = () => {}, fetchImpl = fetch, verifyHum
           bundle: bundleId,
           ticket: ticket ? String(ticketText) : makeTicket(bundleId, keyRaw, owner),
           ...(done ? { key: 'ffk_' + keyRaw.toString('base64url') } : {}),
-          ...(manage ? { manage } : {}),
           file: { name, size: r.size, tier, parts: file.parts },
           url: `${base}/cdn/${bundleId}/${name.split('/').map(encodeURIComponent).join('/')}`,
           bundleUrl: `${base}/cdn/${bundleId}`,
@@ -505,10 +484,7 @@ export function createCdn({ config, log = () => {}, fetchImpl = fetch, verifyHum
       for (const f of gone) await removeFile(b.id, f);
       b.files = b.files.filter((f) => !gone.includes(f));
       if (b.files.length) await saveBundle(b);
-      else {
-        await fsp.unlink(manifestPath(b.id)).catch(() => {});
-        social.forget(b.id);
-      }
+      else await fsp.unlink(manifestPath(b.id)).catch(() => {});
       return b.files.length;
     });
     send(res, 200, { ok: true, filesLeft: left }, CORS);
@@ -616,7 +592,6 @@ export function createCdn({ config, log = () => {}, fetchImpl = fetch, verifyHum
     });
     const [first] = segs;
     if (first === 'live') return live.handle(req, res, segs);
-    if (first === 'social') return social.handle(req, res, segs, url);
     if (first === 'upload' && (req.method === 'PUT' || req.method === 'POST')) return upload(req, res, url);
     if (first === 'finish' && req.method === 'POST') return finish(req, res, url);
     if (first === 'status' && req.method === 'GET') return status(req, res);

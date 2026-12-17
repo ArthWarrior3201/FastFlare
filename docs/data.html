@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Data · FastFlare</title>
+<meta name="description" content="FastFlare Data: a small encrypted data store for any website, app or game. Settings, comments, view counts, subscribers and thumbnails, with no account and no database to run.">
+<link rel="icon" type="image/svg+xml" href="assets/favicon.svg">
+<link rel="stylesheet" href="assets/style.css">
+<style>
+  .tool { border: 1px solid var(--line); border-radius: 16px; padding: 22px; margin: 18px 0; background: linear-gradient(180deg, var(--panel2), var(--panel)); }
+  .tool .row { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); margin-bottom: 12px; }
+  .tool input, .tool select, .tool textarea { width: 100%; box-sizing: border-box; }
+  .tool textarea { min-height: 90px; resize: vertical; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; }
+  .tool label { display: grid; gap: 6px; font-size: 14px; color: var(--muted); }
+  .kv { display: grid; grid-template-columns: max-content 1fr auto; gap: 8px 12px; align-items: center; margin: 12px 0; }
+  .kv code { word-break: break-all; }
+  .kv button { padding: 4px 12px; font-size: 13px; }
+  .note { border-left: 3px solid var(--flare); padding: 8px 12px; margin: 10px 0; background: var(--panel); border-radius: 0 8px 8px 0; font-size: 14px; }
+  .msg { min-height: 1.4em; margin: 8px 0 0; } .msg.err { color: var(--bad); }
+  .hidden { display: none; }
+  .out { background: #0a0d26; border: 1px solid var(--line); border-radius: 10px; padding: 12px; font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre-wrap; word-break: break-all; max-height: 320px; overflow: auto; margin: 10px 0 0; }
+  .cards { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); margin: 18px 0; }
+  .card { border: 1px solid var(--line); border-radius: 14px; padding: 16px; background: var(--panel); }
+  .card b { display: block; margin-bottom: 4px; }
+  .card span { color: var(--muted); font-size: 14px; }
+  table code { white-space: nowrap; }
+  .who { font-size: 12px; color: var(--muted); }
+</style>
+</head>
+<body>
+<header class="nav">
+  <a class="brand" href="index.html">Fast<span>Flare</span></a>
+  <nav>
+    <a href="quickstart.html">Quick Start</a>
+    <a href="captcha.html">Bot Protection</a>
+    <a href="shield.html">Shield</a>
+    <a href="blaze.html">Blaze</a>
+    <a href="cdn.html">CDN</a>
+    <a href="live-cdn.html">Live CDN</a>
+    <a href="data.html" aria-current="page">Data</a>
+    <a href="envtime.html">Time Server (NTP)</a>
+  </nav>
+</header>
+<main>
+  <h1>FastFlare Data</h1>
+  <p class="lead">A small data store for any website, app or game: the little things that don't belong on a CDN. Store settings, comments, view counts, subscribers and thumbnails with a few HTTP calls. No account, no captcha, no database to run, and everything is encrypted.</p>
+
+  <div class="cards">
+    <div class="card"><b>Values</b><span>Settings, JSON, profiles, small images such as thumbnails. Up to 1 MB each.</span></div>
+    <div class="card"><b>Lists</b><span>Comments, messages, feedback. Newest first, with paging.</span></div>
+    <div class="card"><b>Counters</b><span>Views, likes, downloads, plays.</span></div>
+    <div class="card"><b>Sets</b><span>Subscribers, followers, "liked by". Each member counts once.</span></div>
+  </div>
+
+  <h2>Create a Store</h2>
+  <section class="tool">
+    <button class="btn" id="mk">Create Store</button>
+    <p class="msg" id="mk-msg" role="status"></p>
+    <div id="mk-out" class="hidden">
+      <div class="kv">
+        <span>Store ID</span><code id="o-id"></code><button class="btn ghost" data-copy="o-id">Copy</button>
+        <span>Secret key</span><code id="o-key"></code><button class="btn ghost" data-copy="o-key">Copy</button>
+        <span>Public key</span><code id="o-pub"></code><button class="btn ghost" data-copy="o-pub">Copy</button>
+      </div>
+      <div class="note"><strong>Save your keys now.</strong> They are shown only once. The <b>secret key</b> controls everything: keep it on your own server and never put it in a web page or app. The <b>public key</b> is safe to put in a web page or app. By default it can read, add to lists, move counters by one, and join or leave sets.</div>
+      <button class="btn ghost" id="o-save">Save Keys as a File</button>
+    </div>
+  </section>
+
+  <h2>How to Use It</h2>
+  <p>Send the key in an <code>X-FF-Key</code> header. All addresses start with <code id="base-url">https://…/data/</code>, followed by your store ID. Names can contain letters, numbers and <code>. _ - : @ /</code>, so <code>videos/123/comments</code> works.</p>
+  <table>
+    <tr><th>Request</th><th>What it does</th><th>Key</th></tr>
+    <tr><td><code>POST /data/new</code></td><td>Create a store. Returns its ID, secret key and public key.</td><td class="who">none</td></tr>
+    <tr><td><code>PUT /data/ID/kv/NAME</code></td><td>Save a value (any type, up to 1 MB; its <code>Content-Type</code> is kept).</td><td class="who">secret</td></tr>
+    <tr><td><code>GET /data/ID/kv/NAME</code></td><td>Read a value.</td><td class="who">public or secret</td></tr>
+    <tr><td><code>GET /data/ID/kv?prefix=P</code></td><td>List value names.</td><td class="who">public or secret</td></tr>
+    <tr><td><code>DELETE /data/ID/kv/NAME</code></td><td>Delete a value.</td><td class="who">secret</td></tr>
+    <tr><td><code>POST /data/ID/list/NAME</code></td><td>Add a JSON item (up to 16 KB). Returns its <code>id</code>.</td><td class="who">public or secret</td></tr>
+    <tr><td><code>GET /data/ID/list/NAME?limit=50&amp;before=ITEM</code></td><td>Read items, newest first.</td><td class="who">public or secret</td></tr>
+    <tr><td><code>DELETE /data/ID/list/NAME/ITEM</code></td><td>Remove an item (moderation).</td><td class="who">secret</td></tr>
+    <tr><td><code>POST /data/ID/count/NAME</code> <code>{"by":1}</code></td><td>Change a counter. The public key can only add or subtract 1.</td><td class="who">public or secret</td></tr>
+    <tr><td><code>GET /data/ID/count/NAME</code></td><td>Read a counter.</td><td class="who">public or secret</td></tr>
+    <tr><td><code>POST /data/ID/set/NAME</code> <code>{"member":"u1","on":true}</code></td><td>Add (or with <code>"on":false</code> remove) a member.</td><td class="who">public or secret</td></tr>
+    <tr><td><code>GET /data/ID/set/NAME?member=u1</code></td><td>How many members, and whether <code>u1</code> is one.</td><td class="who">public or secret</td></tr>
+    <tr><td><code>GET /data/ID/set/NAME?list=1</code></td><td>Every member.</td><td class="who">secret</td></tr>
+    <tr><td><code>GET /data/ID</code></td><td>What the store holds and how full it is.</td><td class="who">secret</td></tr>
+    <tr><td><code>POST /data/ID/public</code> <code>{"perms":["read"]}</code></td><td>Make a new public key with these permissions (<code>read</code>, <code>append</code>, <code>count</code>, <code>set</code>). The old one stops working.</td><td class="who">secret</td></tr>
+    <tr><td><code>DELETE /data/ID</code></td><td>Delete the whole store.</td><td class="who">secret</td></tr>
+  </table>
+
+  <h3>Example: comments and views on a web page (public key)</h3>
+<pre><code id="ex-web">const DATA = 'https://…/data/ID', KEY = { 'X-FF-Key': 'ffp_YOUR_PUBLIC_KEY' };
+
+// Count a view and show the total
+const { value } = await (await fetch(DATA + '/count/videos/123/views', { method: 'POST', headers: KEY })).json();
+
+// Post a comment, then show the newest 20
+await fetch(DATA + '/list/videos/123/comments', { method: 'POST', headers: { ...KEY, 'Content-Type': 'application/json' },
+  body: JSON.stringify({ name: 'Ravi', text: 'Nice video!' }) });
+const { items } = await (await fetch(DATA + '/list/videos/123/comments?limit=20', { headers: KEY })).json();
+
+// Subscribe (each subscriber counts once)
+await fetch(DATA + '/set/channel/subscribers', { method: 'POST', headers: { ...KEY, 'Content-Type': 'application/json' },
+  body: JSON.stringify({ member: myUserId }) });</code></pre>
+
+  <h3>Example: save a thumbnail from your server (secret key)</h3>
+<pre><code id="ex-curl">curl -X PUT -H "X-FF-Key: ffd_YOUR_SECRET_KEY" -H "Content-Type: image/jpeg" \
+  --data-binary @thumb.jpg "https://…/data/ID/kv/videos/123/thumb.jpg"</code></pre>
+
+  <h2>Try It</h2>
+  <section class="tool">
+    <div class="row">
+      <label>Store ID<input id="t-id" placeholder="st…"></label>
+      <label>Key<input id="t-key" type="password" placeholder="ffd_… or ffp_…"></label>
+    </div>
+    <div class="row">
+      <label>Request<select id="t-m"><option>GET</option><option>POST</option><option>PUT</option><option>DELETE</option></select></label>
+      <label>Path (after the store ID)<input id="t-path" value="/count/views"></label>
+    </div>
+    <label>Body (JSON or text, for POST and PUT)<textarea id="t-body">{"by": 1}</textarea></label>
+    <button class="btn" id="t-go" style="margin-top:10px">Send</button>
+    <div class="out" id="t-out">The response appears here.</div>
+  </section>
+
+  <h2>Limits and Privacy</h2>
+  <ul>
+    <li>Each store holds up to <b>50 MB</b>; values are up to <b>1 MB</b> and list items up to <b>16 KB</b>. For bigger files use the <a href="cdn.html">CDN</a>; for video use <a href="live-cdn.html">Live CDN</a>.</li>
+    <li>Writes with the public key are limited to 120 a minute per network, and each network can create 20 stores a day.</li>
+    <li>Everything is encrypted on the server's disk with a key unique to each store, and the server keeps only fingerprints of your keys. Set members are stored encrypted too, and only the secret key can list them.</li>
+    <li>The public key is public by design: anyone who sees your web page can use it within its permissions. Give it only the permissions your page needs, and make a new one if it is abused.</li>
+  </ul>
+</main>
+<footer>FastFlare</footer>
+<script>
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var onPages = /github\.io$/.test(location.hostname) || location.protocol === 'file:';
+  var API = onPages ? 'https://129-225-87-247.sslip.io' : location.origin;
+  var ERR = { slow_down: 'Too many requests from your network. Please wait and try again.' };
+  var errText = function (c) { return ERR[c] || (c ? 'Something went wrong (' + c + ').' : 'Could not connect. Check your connection and try again.'); };
+  $('base-url').textContent = API + '/data/';
+  ['ex-web', 'ex-curl'].forEach(function (id) { $(id).textContent = $(id).textContent.replace(/https:\/\/…\/data\//g, API + '/data/'); });
+
+  $('mk').onclick = function () {
+    $('mk').disabled = true;
+    fetch(API + '/data/new', { method: 'POST' }).then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(errText(j.error)); return j; }); })
+      .then(function (j) {
+        $('o-id').textContent = j.store; $('o-key').textContent = j.key; $('o-pub').textContent = j.publicKey;
+        $('mk-out').classList.remove('hidden'); $('mk-msg').textContent = 'Your store is ready.'; $('mk-msg').className = 'msg';
+        $('t-id').value = j.store; $('t-key').value = j.key;
+        ['ex-web', 'ex-curl'].forEach(function (id) { $(id).textContent = $(id).textContent.replace(/\/data\/ID/g, '/data/' + j.store); });
+      })
+      .catch(function (e) { $('mk-msg').textContent = e.message; $('mk-msg').className = 'msg err'; })
+      .then(function () { $('mk').disabled = false; });
+  };
+  $('o-save').onclick = function () {
+    var t = 'FastFlare Data\nAddress: ' + API + '/data/' + $('o-id').textContent + '\nStore ID: ' + $('o-id').textContent +
+      '\nSecret key (keep private, server only): ' + $('o-key').textContent + '\nPublic key (safe in web pages and apps): ' + $('o-pub').textContent + '\n';
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([t], { type: 'text/plain' }));
+    a.download = 'fastflare-data-' + $('o-id').textContent + '.keys.txt'; a.click();
+  };
+  document.querySelectorAll('[data-copy]').forEach(function (b) {
+    b.onclick = function () { navigator.clipboard.writeText($(b.dataset.copy).textContent).then(function () { b.textContent = 'Copied'; setTimeout(function () { b.textContent = 'Copy'; }, 1500); }); };
+  });
+
+  // ---- Try it ----
+  $('t-go').onclick = function () {
+    var id = $('t-id').value.trim(), m = $('t-m').value, p = $('t-path').value.trim();
+    if (p && p[0] !== '/') p = '/' + p;
+    var body = $('t-body').value, h = { 'X-FF-Key': $('t-key').value.trim() };
+    var o = { method: m, headers: h };
+    if ((m === 'POST' || m === 'PUT') && body) {
+      var isJson = true;
+      try { JSON.parse(body); } catch (e) { isJson = false; }
+      h['Content-Type'] = isJson ? 'application/json' : 'text/plain';
+      o.body = body;
+    }
+    $('t-out').textContent = 'Sending…';
+    fetch(API + '/data/' + id + p, o).then(function (r) {
+      var type = r.headers.get('content-type') || '';
+      return (/^image\//.test(type) ? r.blob().then(function (b) { return '[' + type + ', ' + b.size + ' bytes]'; }) : r.text()).then(function (t) {
+        try { t = JSON.stringify(JSON.parse(t), null, 2); } catch (e) {}
+        $('t-out').textContent = r.status + ' ' + r.statusText + '\n\n' + t;
+      });
+    }).catch(function () { $('t-out').textContent = errText(); });
+  };
+})();
+</script>
+</body>
+</html>
