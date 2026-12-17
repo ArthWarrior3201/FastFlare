@@ -1,24 +1,34 @@
-// FastFlare Live CDN: encrypted live video, relayed through this server.
+// FastFlare Live CDN: encrypted live video, relayed and recorded by this server.
 //
 // A broadcaster's browser records its camera or screen in short pieces (about one second each) and
 // sends them here; viewers fetch the pieces and play them as they arrive. Every piece is encrypted
-// with a key derived from the stream's key before it is kept (in memory only), and the server keeps
-// only a fingerprint of the key, never the key itself. Without the matching key nothing is served.
+// with a key derived from the stream's key, then saved to disk, so the whole broadcast is kept:
+// viewers can rewind to the start while it is live, and after it ends it can be watched as a
+// recording. The server keeps only a fingerprint of the key, never the key itself; without the
+// matching key nothing is served.
 //
 //   POST /cdn/live/start                      -> { id, key, publish }   (no captcha, no token)
 //   PUT  /cdn/live/ID/SEQ   X-FF-Publish, X-FF-Key, Content-Type   one piece (SEQ 0 starts the stream)
 //   POST /cdn/live/ID/end   X-FF-Publish                          the broadcast is over
-//   GET  /cdn/live/ID       X-FF-Key         { mime, first, last, ended, started }
+//   GET  /cdn/live/ID       X-FF-Key         { mime, last, ended, started, times }
 //   GET  /cdn/live/ID/SEQ   X-FF-Key         one piece (waits a few seconds for the next one)
+//
+// Recordings are kept for FF_LIVE_KEEP_DAYS (30) days, and the oldest finished ones are removed
+// when all recordings together pass FF_LIVE_MAX_GB (20 GB).
 import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
 import { EventEmitter } from 'node:events';
 import * as F from './format.js';
 import { httpError, send, CORS } from '../util.js';
 
 export const LIVE_ID = /^lv[A-Za-z0-9_-]{14}$/;
 const MIME_RE = /^(video|audio)\/(webm|mp4|x-matroska)(;[ a-z0-9=.,"-]*)?$/i;
+const DAY = 24 * 60 * 60 * 1000;
 
-export function createLive({ maxStreams = 50, keep = 90, pieceMax = 16 * 1048576, totalMax = 1024 * 1048576, idleMs = 10 * 60 * 1000, waitMs = 8000 } = {}) {
+export function createLive({ dir, maxActive = 50, pieceMax = 16 * 1048576, keepDays = 30, maxBytes = 20 * 1073741824, idleMs = 2 * 60 * 1000, waitMs = 8000 } = {}) {
+  if (!dir) throw new Error('live: dir is required');
+  fs.mkdirSync(dir, { recursive: true });
   const streams = new Map();
   const events = new EventEmitter();
   events.setMaxListeners(0);
@@ -26,21 +36,62 @@ export function createLive({ maxStreams = 50, keep = 90, pieceMax = 16 * 1048576
 
   const hash = (t) => crypto.createHash('sha256').update(String(t)).digest('hex');
   const same = (a, b) => a.length === b.length && crypto.timingSafeEqual(Buffer.from(a), Buffer.from(b));
+  const folder = (id) => path.join(dir, id);
+  const saveMeta = (id, s) => fs.writeFileSync(path.join(folder(id), 'meta.json'), JSON.stringify({ check: s.check, publish: s.publish, mime: s.mime, started: s.started, ended: s.ended, endedAt: s.endedAt }));
+
+  // Streams saved before a restart: active ones are treated as finished.
+  for (const id of fs.readdirSync(dir)) {
+    if (!LIVE_ID.test(id)) continue;
+    try {
+      const m = JSON.parse(fs.readFileSync(path.join(folder(id), 'meta.json'), 'utf8'));
+      const times = [];
+      let bytes = 0;
+      const idx = fs.existsSync(path.join(folder(id), 'index')) ? fs.readFileSync(path.join(folder(id), 'index'), 'utf8') : '';
+      for (const line of idx.split('\n')) {
+        const [seq, t, n] = line.split(',').map(Number);
+        if (Number.isInteger(seq) && seq === times.length) { times.push(t); bytes += n || 0; }
+      }
+      const s = { ...m, times, last: times.length - 1, bytes, touched: Date.now() };
+      if (!s.ended) { s.ended = true; s.endedAt = Date.now(); saveMeta(id, s); }
+      streams.set(id, s);
+      total += bytes;
+    } catch {
+      fs.rmSync(folder(id), { recursive: true, force: true });
+    }
+  }
 
   function drop(id) {
     const s = streams.get(id);
     if (!s) return;
-    for (const p of s.pieces.values()) total -= p.data.length;
-    if (s.init) total -= s.init.data.length;
+    total -= s.bytes;
     streams.delete(id);
+    fs.rmSync(folder(id), { recursive: true, force: true });
     events.emit(id);
   }
-  // Streams nobody sends to for a while are removed (with everything they held).
-  const sweep = setInterval(() => {
+  function finish(id, s) {
+    if (s.ended) return;
+    s.ended = true;
+    s.endedAt = Date.now();
+    saveMeta(id, s);
+    events.emit(id);
+  }
+  // Housekeeping: silent broadcasts end; old recordings go, oldest first when over the size cap.
+  function sweep() {
     const now = Date.now();
-    for (const [id, s] of streams) if (now - s.touched > (s.ended ? 60000 : idleMs)) drop(id);
-  }, 30000);
-  sweep.unref();
+    for (const [id, s] of streams) {
+      if (!s.ended && now - s.touched > idleMs) finish(id, s);
+      if (s.ended && now - (s.endedAt || s.started) > keepDays * DAY) drop(id);
+    }
+    if (total > maxBytes) {
+      const done = [...streams].filter(([, s]) => s.ended).sort((a, b) => (a[1].endedAt || 0) - (b[1].endedAt || 0));
+      for (const [id] of done) {
+        if (total <= maxBytes) break;
+        drop(id);
+      }
+    }
+  }
+  const timer = setInterval(sweep, 30000);
+  timer.unref();
 
   function streamFor(id, req) {
     const s = streams.get(id);
@@ -56,17 +107,19 @@ export function createLive({ maxStreams = 50, keep = 90, pieceMax = 16 * 1048576
     return s;
   }
   const pieceKey = (raw, id) => F.fileKey(raw, id, 'live');
+  // A saved piece: 12-byte nonce, 16-byte tag, then the encrypted bytes.
   function seal(key, seq, data) {
     const iv = crypto.randomBytes(12);
     const c = crypto.createCipheriv('aes-256-gcm', key, iv);
     c.setAAD(Buffer.from(String(seq)));
-    return { iv, data: Buffer.concat([c.update(data), c.final()]), tag: c.getAuthTag() };
+    const body = Buffer.concat([c.update(data), c.final()]);
+    return Buffer.concat([iv, c.getAuthTag(), body]);
   }
-  function open(key, seq, p) {
-    const d = crypto.createDecipheriv('aes-256-gcm', key, p.iv);
+  function open(key, seq, blob) {
+    const d = crypto.createDecipheriv('aes-256-gcm', key, blob.subarray(0, 12));
     d.setAAD(Buffer.from(String(seq)));
-    d.setAuthTag(p.tag);
-    return Buffer.concat([d.update(p.data), d.final()]);
+    d.setAuthTag(blob.subarray(12, 28));
+    return Buffer.concat([d.update(blob.subarray(28)), d.final()]);
   }
 
   async function readAll(req, max) {
@@ -81,13 +134,19 @@ export function createLive({ maxStreams = 50, keep = 90, pieceMax = 16 * 1048576
   }
 
   async function start(req, res) {
-    if (streams.size >= maxStreams) throw httpError(503, 'too_many_streams');
+    let active = 0;
+    for (const s of streams.values()) if (!s.ended) active++;
+    if (active >= maxActive) throw httpError(503, 'too_many_streams');
+    sweep();
     let id;
     do id = 'lv' + crypto.randomBytes(11).toString('base64url').slice(0, 14);
     while (streams.has(id));
     const key = F.newKey();
     const publish = 'ffp_' + crypto.randomBytes(24).toString('base64url');
-    streams.set(id, { check: F.keyCheck(key.raw), publish: hash(publish), mime: '', init: null, pieces: new Map(), first: -1, last: -1, ended: false, started: Date.now(), touched: Date.now() });
+    const s = { check: F.keyCheck(key.raw), publish: hash(publish), mime: '', times: [], last: -1, bytes: 0, ended: false, endedAt: 0, started: Date.now(), touched: Date.now() };
+    fs.mkdirSync(folder(id), { recursive: true });
+    saveMeta(id, s);
+    streams.set(id, s);
     send(res, 201, { id, key: key.text, publish }, { ...CORS, 'Cache-Control': 'no-store' });
   }
 
@@ -101,37 +160,30 @@ export function createLive({ maxStreams = 50, keep = 90, pieceMax = 16 * 1048576
       const mime = String(req.headers['content-type'] || '');
       if (!MIME_RE.test(mime)) throw httpError(415, 'unsupported_type');
       s.mime = mime;
+      saveMeta(id, s);
     }
     const data = await readAll(req, pieceMax);
     if (!data.length) throw httpError(400, 'empty');
-    const sealed = seal(pieceKey(raw, id), seq, data);
-    // The first piece holds the video's header, which every late viewer needs: it is never dropped.
-    if (seq === 0) s.init = sealed;
-    else s.pieces.set(seq, sealed);
-    total += sealed.data.length;
+    if (total + data.length > maxBytes) {
+      sweep();
+      if (total + data.length > maxBytes) throw httpError(507, 'storage_full');
+    }
+    const blob = seal(pieceKey(raw, id), seq, data);
+    await fs.promises.writeFile(path.join(folder(id), String(seq)), blob);
+    const t = Date.now() - s.started;
+    await fs.promises.appendFile(path.join(folder(id), 'index'), `${seq},${t},${blob.length}\n`);
+    s.times.push(t);
     s.last = seq;
-    if (s.first < 0) s.first = seq;
+    s.bytes += blob.length;
+    total += blob.length;
     s.touched = Date.now();
-    // Keep the most recent pieces only (about a minute and a half), and stay under the memory cap.
-    while (s.pieces.size > keep) {
-      const oldest = Math.min(...s.pieces.keys());
-      total -= s.pieces.get(oldest).data.length;
-      s.pieces.delete(oldest);
-    }
-    s.first = s.pieces.size ? Math.min(...s.pieces.keys()) : s.last;
-    while (total > totalMax) {
-      let victim = null;
-      for (const [vid, v] of streams) if (vid !== id && (!victim || v.touched < victim[1].touched)) victim = [vid, v];
-      if (!victim) break;
-      drop(victim[0]);
-    }
     events.emit(id);
     send(res, 201, { seq }, CORS);
   }
 
   function info(req, res, id) {
     const { s } = streamFor(id, req);
-    send(res, 200, { mime: s.mime, first: s.first, last: s.last, ended: s.ended, started: s.started }, { ...CORS, 'Cache-Control': 'no-store' });
+    send(res, 200, { mime: s.mime, first: 0, last: s.last, ended: s.ended, started: s.started, times: s.times }, { ...CORS, 'Cache-Control': 'no-store' });
   }
 
   async function get(req, res, id, seq) {
@@ -148,21 +200,18 @@ export function createLive({ maxStreams = 50, keep = 90, pieceMax = 16 * 1048576
       s = streams.get(id);
       if (!s) throw httpError(404, 'not_found');
     }
-    const p = seq === 0 ? s.init : s.pieces.get(seq);
-    if (!p) {
-      if (seq > s.last) throw httpError(s.ended ? 410 : 425, s.ended ? 'ended' : 'not_yet');
-      throw httpError(410, 'gone'); // fell out of the window: jump ahead
-    }
-    const data = open(pieceKey(raw, id), seq, p);
-    res.writeHead(200, { ...CORS, 'Content-Type': s.mime || 'application/octet-stream', 'Content-Length': data.length, 'Cache-Control': 'no-store' });
+    if (seq > s.last) throw httpError(s.ended ? 410 : 425, s.ended ? 'ended' : 'not_yet');
+    const blob = await fs.promises.readFile(path.join(folder(id), String(seq))).catch(() => null);
+    if (!blob) throw httpError(410, 'gone');
+    const data = open(pieceKey(raw, id), seq, blob);
+    // Finished pieces never change: browsers may keep them while the viewer rewinds.
+    res.writeHead(200, { ...CORS, 'Content-Type': s.mime || 'application/octet-stream', 'Content-Length': data.length, 'Cache-Control': 'private, max-age=3600' });
     res.end(data);
   }
 
   function end(req, res, id) {
     const s = publisher(id, req);
-    s.ended = true;
-    s.touched = Date.now();
-    events.emit(id);
+    finish(id, s);
     send(res, 200, { ended: true }, CORS);
   }
 
@@ -181,5 +230,5 @@ export function createLive({ maxStreams = 50, keep = 90, pieceMax = 16 * 1048576
     throw httpError(405, 'method_not_allowed');
   }
 
-  return { handle, streams, close: () => clearInterval(sweep) };
+  return { handle, streams, sweep, close: () => clearInterval(timer) };
 }

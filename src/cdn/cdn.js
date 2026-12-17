@@ -52,8 +52,8 @@ export function cleanName(input) {
 const VIDEO_EXT = /\.(mp4|m4v|webm|mov|mkv|ogv)$/i;
 
 export function createCdn({ config, log = () => {}, fetchImpl = fetch, verifyHuman = () => false }) {
-  const live = createLive();
   const c = config.cdn;
+  const live = createLive({ dir: path.join(c.dir, 'live'), keepDays: c.liveKeepDays, maxBytes: c.liveMaxBytes });
   const root = c.dir;
   const dirs = { bundles: path.join(root, 'bundles'), store: path.join(root, 'store'), cache: path.join(root, 'cache'), tmp: path.join(root, 'tmp') };
   for (const d of Object.values(dirs)) fs.mkdirSync(d, { recursive: true, mode: 0o700 });

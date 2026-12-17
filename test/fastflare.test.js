@@ -765,7 +765,7 @@ test('CDN public uploads: no token or captcha needed, key only at the end, limit
   }, { publicFileMaxBytes: 2000, publicDayFiles: 2 });
 });
 
-test('Live CDN: encrypted live pieces need the key, only the broadcaster can send, viewers wait for new pieces; videos skip the 1 GB cap', { timeout: 60000 }, async () => {
+test('Live CDN: encrypted pieces need the key, only the broadcaster can send, viewers wait for new pieces, the whole stream is kept as a recording; videos skip the 1 GB cap', { timeout: 60000 }, async () => {
   await withCdn(async (env) => {
     const b = env.base;
     const st = await (await fetch(`${b}/cdn/live/start`, { method: 'POST' })).json();
@@ -789,9 +789,9 @@ test('Live CDN: encrypted live pieces need the key, only the broadcaster can sen
     assert.equal(await (await view('/0')).text(), 'HEADER');
     assert.equal(await (await view('/1')).text(), 'piece one');
 
-    // Nothing in memory is readable without the key.
-    const held = env.app.cdn.live.streams.get(st.id);
-    assert.ok(!held.pieces.get(1).data.toString().includes('piece one'), 'pieces are kept encrypted');
+    // Pieces are saved encrypted: the file on disk doesn't contain the video.
+    const saved = fs.readFileSync(path.join(env.app.config.cdn.dir, 'live', st.id, '1'));
+    assert.ok(!saved.toString().includes('piece one'), 'pieces are kept encrypted');
 
     // A viewer asking for the next piece waits for it.
     const t0 = Date.now();
@@ -801,12 +801,25 @@ test('Live CDN: encrypted live pieces need the key, only the broadcaster can sen
     assert.equal(await w.text(), 'piece two');
     assert.ok(Date.now() - t0 >= 250, 'it waited for the piece');
 
+    // No time limit on what is kept: after 120 more pieces the very first ones are still there.
+    for (let i = 3; i < 123; i++) assert.equal((await put(i, `piece ${i}`)).status, 201);
+    assert.equal(await (await view('/1')).text(), 'piece one', 'the start of the stream is still there');
+    const times = (await (await view('')).json()).times;
+    assert.equal(times.length, 123, 'every piece has its time (for seeking)');
+
     assert.equal((await fetch(`${b}/cdn/live/${st.id}/end`, { method: 'POST', headers: { 'X-FF-Publish': st.publish } })).status, 200);
-    assert.equal((await view('/3')).status, 410, 'ended');
-    assert.equal((await put(3, 'late')).status, 409);
+    assert.equal((await view('/123')).status, 410, 'ended');
+    assert.equal((await put(123, 'late')).status, 409);
+    // After the broadcast it is a recording: watchable from the start, also after a server restart.
+    await env.restart();
+    const rec = await (await fetch(`${env.base}/cdn/live/${st.id}`, { headers: { 'X-FF-Key': st.key } })).json();
+    assert.equal(rec.ended, true);
+    assert.equal(rec.last, 122);
+    assert.equal(await (await fetch(`${env.base}/cdn/live/${st.id}/60`, { headers: { 'X-FF-Key': st.key } })).text(), 'piece 60');
+    assert.equal((await fetch(`${env.base}/cdn/live/${st.id}/60`)).status, 403, 'still needs the key');
 
     // Video uploads are not held to the public per-file size limit.
-    const up = (name, body, q = '') => fetch(`${b}/cdn/upload?name=${name}${q}`, { method: 'PUT', body });
+    const up = (name, body, q = '') => fetch(`${env.base}/cdn/upload?name=${name}${q}`, { method: 'PUT', body });
     assert.equal((await up('clip.bin', crypto.randomBytes(3000))).status, 413, 'ordinary files keep the limit');
     assert.equal((await up('clip.mp4', crypto.randomBytes(3000), '&video=1&done=1')).status, 201, 'videos do not');
   }, { publicFileMaxBytes: 2000 });

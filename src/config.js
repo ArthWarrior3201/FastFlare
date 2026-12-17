@@ -84,6 +84,9 @@ export function loadConfig(overrides = {}) {
       routeSmallBytes: int(env.FF_ROUTE_SMALL_MB, 25) * 1048576,
       routeXlBytes: int(env.FF_ROUTE_XL_MB, 500) * 1048576,
       maxBytes: int(env.FF_CDN_MAX_MB, 4096) * 1048576,
+      // Live CDN recordings: kept this many days; the oldest go when all together pass this size.
+      liveKeepDays: int(env.FF_LIVE_KEEP_DAYS, 30),
+      liveMaxBytes: int(env.FF_LIVE_MAX_GB, 20) * 1073741824,
       smallMaxBytes: int(env.FF_CDN_SMALL_MB, 5) * 1048576,
       githubMaxBytes: int(env.FF_CDN_GITHUB_MAX_MB, 1024) * 1048576,
       vmCapBytes: int(env.FF_CDN_VM_MB, 20480) * 1048576,
