@@ -2,7 +2,7 @@ node_modules/
 .env
 config/sites.json
 *.log
-data/
+/data/
 _site/
 app/node_modules/
 app/src-tauri/target/
