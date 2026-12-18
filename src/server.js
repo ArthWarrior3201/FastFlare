@@ -68,7 +68,7 @@ export async function createApp(overrides = {}) {
   // FastFlare Data: small things for any site or app (settings, lists, counters, sets).
   let dataStore;
   try {
-    dataStore = createDataStore({ dir: path.join(config.dataDir, 'data') });
+    dataStore = createDataStore({ dir: path.join(config.dataDir, 'data'), storeMax: (overrides.data || config.data).storeMaxBytes, totalMax: (overrides.data || config.data).totalMaxBytes });
   } catch (e) {
     console.error(`FastFlare Data is off: ${e.message}.`);
     dataStore = { handle: () => { throw httpError(503, 'data_unavailable'); } };

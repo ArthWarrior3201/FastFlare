@@ -459,7 +459,7 @@ function mockCloud() {
   };
 }
 
-async function withCdn(fn, extra = {}) {
+async function withCdn(fn, { data, ...extra } = {}) {
   const cloud = mockCloud();
   await new Promise((r) => cloud.server.listen(0, '127.0.0.1', r));
   const mock = `http://127.0.0.1:${cloud.server.address().port}`;
@@ -474,6 +474,7 @@ async function withCdn(fn, extra = {}) {
         github: { repo: 'me/repo', branch: 'cdn', token: 'gh-token', api: mock, raw: mock + '/raw' },
         ...extra,
       },
+      ...(data ? { data } : {}),
     });
     const { port } = await app.start();
     return { app, base: `http://127.0.0.1:${port}` };
@@ -842,7 +843,7 @@ test('FastFlare Data: key-value, lists, counters and sets; secret and public key
     const png = Buffer.from('89504e470d0a1a0a00000000', 'hex');
     assert.equal((await call('PUT', `${id}/kv/videos/123/thumb.png`, png, S, 'image/png')).status, 200);
     assert.equal((await call('PUT', `${id}/kv/settings`, { theme: 'nebula' }, S)).status, 200);
-    assert.equal((await call('PUT', `${id}/kv/settings`, { theme: 'x' }, P)).status, 403, 'public key cannot write values');
+    assert.equal((await call('PUT', `${id}/kv/settings`, { theme: 'x' }, P)).status, 401, 'public key alone cannot write values (sign in first)');
     assert.equal((await call('GET', `${id}/kv/settings`)).status, 403, 'no key, nothing');
     let r = await call('GET', `${id}/kv/videos/123/thumb.png`, undefined, P);
     assert.equal(r.headers.get('content-type'), 'image/png');
@@ -979,6 +980,90 @@ test('FastFlare Data accounts: sign up and in, authors stamped by the server, de
     await call('POST', `${id}/users/signout`, undefined, A);
     assert.equal((await call('GET', `${id}/users/me`, undefined, A)).status, 401, 'signed out');
   });
+});
+
+test('FastFlare Data v2: Argon2id handles, values under your own names, delete your account, once per window, big batches, room', { timeout: 60000 }, async () => {
+  await withCdn(async (env) => {
+    const call = (m, p, body, h = {}) => fetch(env.base + '/data/' + p, {
+      method: m, headers: { ...h, ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}) }, body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    const st = await (await call('POST', 'new')).json();
+    const id = st.store, P = { 'X-FF-Key': st.publicKey }, S = { 'X-FF-Key': st.key };
+    // Handles and passwords; no email.
+    const ravi = await (await call('POST', `${id}/users/signup`, { handle: 'ravi', password: 'drift-king-1' }, P)).json();
+    assert.equal(ravi.user.handle, 'ravi');
+    const asha = await (await call('POST', `${id}/users/signup`, { handle: 'asha', password: 'asha-password' }, P)).json();
+    assert.equal((await call('POST', `${id}/users/signup`, { handle: 'Ravi', password: 'whatever-pass' }, P)).status, 409);
+    const R = { ...P, 'X-FF-User': ravi.token }, A = { ...P, 'X-FF-User': asha.token };
+    assert.equal((await call('POST', `${id}/users/signin`, { handle: 'ravi', password: 'drift-king-1' }, P)).status, 200);
+
+    // Argon2id: what's saved is an Argon2id hash (checked by opening the store's encrypted file).
+    const dataDir = path.join(env.app.config.dataDir, 'data');
+    const master = fs.readFileSync(path.join(dataDir, '.master'));
+    const key = Buffer.from(crypto.hkdfSync('sha256', master, Buffer.from(id), Buffer.from('ffdata'), 32));
+    const blob = fs.readFileSync(path.join(dataDir, id, 'users'));
+    const d = crypto.createDecipheriv('aes-256-gcm', key, blob.subarray(0, 12));
+    d.setAAD(Buffer.from('users')); d.setAuthTag(blob.subarray(12, 28));
+    const saved = JSON.parse(Buffer.concat([d.update(blob.subarray(28)), d.final()]).toString());
+    const rec = saved.users[ravi.user.id];
+    assert.match(rec.argon, /^\$argon2id\$v=19\$m=19456,t=2,p=1\$/);
+    assert.equal(rec.pass, undefined);
+
+    // Values: a signed-in user writes and deletes only under users/<their id>/.
+    const mine = `users/${ravi.user.id}/profile`;
+    assert.equal((await fetch(`${env.base}/data/${id}/kv/${mine}`, { method: 'PUT', headers: { ...R, 'Content-Type': 'application/json' }, body: '{"bio":"drifter"}' })).status, 200);
+    assert.equal((await fetch(`${env.base}/data/${id}/kv/users/${asha.user.id}/profile`, { method: 'PUT', headers: { ...R, 'Content-Type': 'application/json' }, body: '{"bio":"hacked"}' })).status, 403, "not someone else's names");
+    assert.equal((await fetch(`${env.base}/data/${id}/kv/site/banner`, { method: 'PUT', headers: R, body: 'x' })).status, 403, 'not shared names');
+    assert.equal((await call('DELETE', `${id}/kv/${mine}`, undefined, A)).status, 403);
+    await fetch(`${env.base}/data/${id}/kv/users/${ravi.user.id}/video-1`, { method: 'PUT', headers: R, body: 'v1' });
+    assert.equal((await call('DELETE', `${id}/kv/users/${ravi.user.id}/video-1`, undefined, R)).status, 200, 'delete your own values');
+
+    // Once per viewer per time window.
+    const view = (h, extra = {}) => call('POST', `${id}/count/v/1/views`, { once: true, window: 3600, ...extra }, h).then((r) => r.json());
+    assert.equal((await view(R)).counted, true);
+    assert.equal((await view(R)).counted, false, 'not again within the hour');
+    const realNow = Date.now;
+    Date.now = () => realNow() + 3601 * 1000;
+    try { assert.equal((await view(R)).counted, true, 'counts again after the window'); } finally { Date.now = realNow; }
+    assert.equal((await view(P, { viewer: 'device-9' })).value, 3);
+    assert.equal((await call('POST', `${id}/count/v/1/views`, { once: true, window: 5 }, R)).status, 400, 'window at least a minute');
+
+    // A page of videos in one call: every value under a prefix, plus their counters.
+    for (let i = 0; i < 30; i++) await fetch(`${env.base}/data/${id}/kv/videos/${String(i).padStart(2, '0')}`, { method: 'PUT', headers: { ...S, 'Content-Type': 'application/json' }, body: JSON.stringify({ title: 'Video ' + i }) });
+    const page = await (await call('POST', `${id}/get`, { kvPrefix: 'videos/', counts: ['v/1/views'] }, P)).json();
+    assert.equal(Object.keys(page.kv).length, 30);
+    assert.equal(page.kv['videos/29'].value.title, 'Video 29');
+    assert.equal(page.counts['v/1/views'], 3);
+
+    // Delete your account: values, set memberships, and (everything) your posts go.
+    await call('POST', `${id}/set/channel/subs`, {}, R);
+    await call('POST', `${id}/set/channel/subs`, {}, A);
+    await call('POST', `${id}/list/comments`, { text: 'by ravi' }, R);
+    await call('POST', `${id}/list/comments`, { text: 'by asha' }, A);
+    assert.equal((await call('DELETE', `${id}/users/me`, { password: 'wrong-password' }, R)).status, 401, 'needs the password');
+    const gone = await (await call('DELETE', `${id}/users/me`, { password: 'drift-king-1', everything: true }, R)).json();
+    assert.deepEqual(gone.removed, { values: 1, sets: 1, items: 1 });
+    assert.equal((await call('GET', `${id}/kv/${mine}`, undefined, P)).status, 404);
+    assert.equal((await (await call('GET', `${id}/set/channel/subs`, undefined, P)).json()).size, 1);
+    assert.deepEqual((await (await call('GET', `${id}/list/comments`, undefined, P)).json()).items.map((x) => x.value.text), ['by asha']);
+    assert.equal((await call('GET', `${id}/users/me`, undefined, R)).status, 401);
+    assert.equal((await call('POST', `${id}/users/signin`, { handle: 'ravi', password: 'drift-king-1' }, P)).status, 401);
+  });
+});
+
+test('FastFlare Data: room per store and in total', { timeout: 60000 }, async () => {
+  await withCdn(async (env) => {
+    const call = (m, p, body, h = {}) => fetch(env.base + '/data/' + p, { method: m, headers: h, body });
+    const a = await (await call('POST', 'new')).json();
+    const b = await (await call('POST', 'new')).json();
+    const put = (st, name, n) => call('PUT', `${st.store}/kv/${name}`, Buffer.alloc(n), { 'X-FF-Key': st.key, 'Content-Type': 'application/octet-stream' });
+    assert.equal((await put(a, 'one', 900000)).status, 200);
+    assert.equal((await put(a, 'two', 900000)).status, 507, 'store full (limit set to 1.5 MB here)');
+    assert.equal((await put(b, 'one', 900000)).status, 200);
+    assert.equal((await put(b, 'two', 400000)).status, 507, 'all stores together full (2 MB here)');
+    assert.equal((await call('DELETE', `${a.store}/kv/one`, undefined, { 'X-FF-Key': a.key })).status, 200);
+    assert.equal((await put(b, 'two', 400000)).status, 200, 'room again after deleting');
+  }, { data: { storeMaxBytes: 1.5 * 1048576, totalMaxBytes: 2 * 1048576 } });
 });
 
 test('Blaze: host offers games, player is matched, signals relay both ways, sessions end cleanly', { timeout: 30000 }, async () => {

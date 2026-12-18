@@ -51,7 +51,7 @@
     <div class="card"><b>Lists</b><span>Comments, messages, feedback. Newest first, with paging.</span></div>
     <div class="card"><b>Counters</b><span>Views, likes, downloads, plays.</span></div>
     <div class="card"><b>Sets</b><span>Subscribers, followers, "liked by". Each member counts once.</span></div>
-    <div class="card"><b>Accounts</b><span>Sign-up and sign-in for your app's users. Posts are stamped with their author, and users can delete their own.</span></div>
+    <div class="card"><b>Accounts</b><span>Sign-up and sign-in with a handle and password (no email). Posts are stamped with their author, and users can delete their own posts, values and account.</span></div>
   </div>
 
   <h2>Create a Store</h2>
@@ -74,27 +74,28 @@
   <table>
     <tr><th>Request</th><th>What it does</th><th>Key</th></tr>
     <tr><td><code>POST /data/new</code></td><td>Create a store. Returns its ID, secret key and public key.</td><td class="who">none</td></tr>
-    <tr><td><code>POST /data/ID/users/signup</code> <code>{"username","password","name"}</code></td><td>Create a user account (password at least 8 characters). Returns the user and a token.</td><td class="who">public or secret</td></tr>
-    <tr><td><code>POST /data/ID/users/signin</code> <code>{"username","password"}</code></td><td>Sign in. Returns the user and a token (valid 90 days).</td><td class="who">public or secret</td></tr>
+    <tr><td><code>POST /data/ID/users/signup</code> <code>{"handle","password","name"}</code></td><td>Create a user account: a handle (3–30 letters, numbers, <code>_ . -</code>) and a password of at least 8 characters, no email. Returns the user and a token.</td><td class="who">public or secret</td></tr>
+    <tr><td><code>POST /data/ID/users/signin</code> <code>{"handle","password"}</code></td><td>Sign in. Returns the user and a token (valid 90 days).</td><td class="who">public or secret</td></tr>
     <tr><td><code>GET /data/ID/users/me</code>, <code>POST /data/ID/users/signout</code></td><td>Who is signed in; sign out (the token stops working).</td><td class="who">public + user</td></tr>
+    <tr><td><code>DELETE /data/ID/users/me</code> <code>{"password","everything":true}</code></td><td>Delete your own account, your values and set memberships. With <code>everything</code>, your comments and other list items too.</td><td class="who">public + user</td></tr>
     <tr><td><code>GET /data/ID/users</code>, <code>DELETE /data/ID/users/USER</code></td><td>Every user; remove a user.</td><td class="who">secret</td></tr>
-    <tr><td><code>PUT /data/ID/kv/NAME</code></td><td>Save a value (any type, up to 1 MB; its <code>Content-Type</code> is kept).</td><td class="who">secret</td></tr>
+    <tr><td><code>PUT /data/ID/kv/NAME</code></td><td>Save a value (any type, up to 1 MB; its <code>Content-Type</code> is kept). Signed-in users can save only under their own names, <code>users/USER_ID/…</code> (profile, their videos' details).</td><td class="who">secret, or the user for their own names</td></tr>
     <tr><td><code>GET /data/ID/kv/NAME</code></td><td>Read a value.</td><td class="who">public or secret</td></tr>
     <tr><td><code>GET /data/ID/kv?prefix=P</code></td><td>List value names.</td><td class="who">public or secret</td></tr>
-    <tr><td><code>DELETE /data/ID/kv/NAME</code></td><td>Delete a value.</td><td class="who">secret</td></tr>
-    <tr><td><code>POST /data/ID/list/NAME</code></td><td>Add a JSON item (up to 16 KB). When a user is signed in, the server adds <code>by</code> (their id, username and name), which can't be faked.</td><td class="who">public or secret</td></tr>
+    <tr><td><code>DELETE /data/ID/kv/NAME</code></td><td>Delete a value.</td><td class="who">secret, or the user for their own names</td></tr>
+    <tr><td><code>POST /data/ID/list/NAME</code></td><td>Add a JSON item (up to 16 KB). When a user is signed in, the server adds <code>by</code> (their id, handle and name), which can't be faked.</td><td class="who">public or secret</td></tr>
     <tr><td><code>GET /data/ID/list/NAME?limit=50&amp;before=ITEM</code></td><td>Read items, newest first, each with its <code>by</code>.</td><td class="who">public or secret</td></tr>
     <tr><td><code>GET /data/ID/list/NAME?after=ITEM&amp;wait=25</code></td><td>Live chat: items newer than <code>ITEM</code>, oldest first. If there are none yet, waits up to 30 seconds and answers the moment one arrives.</td><td class="who">public or secret</td></tr>
     <tr><td><code>DELETE /data/ID/list/NAME/ITEM</code></td><td>Remove an item. Users can remove their own; the secret key removes anything.</td><td class="who">secret, or the author</td></tr>
-    <tr><td><code>POST /data/ID/count/NAME</code> <code>{"by":1}</code></td><td>Change a counter. The public key can only add or subtract 1. Add <code>"once":true</code> to count each signed-in user (or each <code>"viewer"</code> id you send) only once, for views.</td><td class="who">public or secret</td></tr>
+    <tr><td><code>POST /data/ID/count/NAME</code> <code>{"by":1}</code></td><td>Change a counter. The public key can only add or subtract 1. Add <code>"once":true</code> to count each signed-in user (or each <code>"viewer"</code> id you send) only once, and <code>"window":86400</code> to let them count again after that many seconds (for example once a day).</td><td class="who">public or secret</td></tr>
     <tr><td><code>GET /data/ID/count/NAME</code></td><td>Read a counter.</td><td class="who">public or secret</td></tr>
     <tr><td><code>POST /data/ID/set/NAME</code> <code>{"member":"u1","on":true}</code></td><td>Add (or with <code>"on":false</code> remove) a member. A signed-in user always adds or removes themselves.</td><td class="who">public or secret</td></tr>
     <tr><td><code>GET /data/ID/set/NAME?member=u1</code></td><td>How many members, and whether <code>u1</code> is one.</td><td class="who">public or secret</td></tr>
     <tr><td><code>GET /data/ID/set/NAME?list=1</code></td><td>Every member.</td><td class="who">secret</td></tr>
-    <tr><td><code>POST /data/ID/get</code> <code>{"kv":[…],"counts":[…],"sets":[…],"lists":[{"name","limit"}]}</code></td><td>Several things in one request: values, counters, set sizes (and whether you're in them) and the newest list items.</td><td class="who">public or secret</td></tr>
+    <tr><td><code>POST /data/ID/get</code> <code>{"kv":[…],"kvPrefix":"videos/","counts":[…],"sets":[…],"lists":[{"name","limit"}]}</code></td><td>Many things in one request: values (by name, or every value whose name starts with <code>kvPrefix</code>), counters, set sizes (and whether you're in them) and the newest list items. A page of 50 videos is one call.</td><td class="who">public or secret</td></tr>
     <tr><td><code>POST /data/ID/settings</code> <code>{"usersOnly":true}</code></td><td>Only signed-in users may post, count or join sets with the public key.</td><td class="who">secret</td></tr>
     <tr><td><code>GET /data/ID</code></td><td>What the store holds and how full it is.</td><td class="who">secret</td></tr>
-    <tr><td><code>POST /data/ID/public</code> <code>{"perms":["read"]}</code></td><td>Make a new public key with these permissions (<code>read</code>, <code>append</code>, <code>count</code>, <code>set</code>, <code>accounts</code>). The old one stops working.</td><td class="who">secret</td></tr>
+    <tr><td><code>POST /data/ID/public</code> <code>{"perms":["read"]}</code></td><td>Make a new public key with these permissions (<code>read</code>, <code>append</code>, <code>count</code>, <code>set</code>, <code>accounts</code>, <code>own</code> for users' own values). The old one stops working.</td><td class="who">secret</td></tr>
     <tr><td><code>DELETE /data/ID</code></td><td>Delete the whole store.</td><td class="who">secret</td></tr>
   </table>
 
@@ -119,15 +120,18 @@ const H = (user) => ({ 'X-FF-Key': 'ffp_YOUR_PUBLIC_KEY', 'Content-Type': 'appli
 
 // Sign up (or /users/signin): keep the token, e.g. in localStorage
 const { user, token } = await (await fetch(DATA + '/users/signup', { method: 'POST', headers: H(),
-  body: JSON.stringify({ username: 'ravi', password: 'a-long-password', name: 'Ravi' }) })).json();
+  body: JSON.stringify({ handle: 'ravi', password: 'a-long-password', name: 'Ravi' }) })).json();
 
-// Everything a video page needs, in one request
+// Everything a page needs, in one request (here: every video's details, plus counts and comments)
 const page = await (await fetch(DATA + '/get', { method: 'POST', headers: H(token), body: JSON.stringify({
-  kv: ['videos/123/meta'], counts: ['videos/123/views'], sets: ['channel/subscribers'],
+  kvPrefix: 'videos/', counts: ['videos/123/views'], sets: ['channel/subscribers'],
   lists: [{ name: 'videos/123/comments', limit: 20 }] }) })).json();
 
-// Count this viewer once, then post a comment (stamped with the user by the server)
-await fetch(DATA + '/count/videos/123/views', { method: 'POST', headers: H(token), body: JSON.stringify({ once: true }) });
+// Count this viewer at most once a day, then post a comment (stamped with the user by the server)
+await fetch(DATA + '/count/videos/123/views', { method: 'POST', headers: H(token), body: JSON.stringify({ once: true, window: 86400 }) });
+
+// The user's own profile (only they can write under users/THEIR_ID/)
+await fetch(DATA + '/kv/users/' + user.id + '/profile', { method: 'PUT', headers: H(token), body: JSON.stringify({ bio: 'I make racing videos' }) });
 await fetch(DATA + '/list/videos/123/comments', { method: 'POST', headers: H(token), body: JSON.stringify({ text: 'Nice!' }) });
 
 // Live chat: ask for messages after the last one seen; the server answers as soon as one arrives
@@ -160,9 +164,9 @@ for (;;) {
 
   <h2>Limits and Privacy</h2>
   <ul>
-    <li>Each store holds up to <b>50 MB</b>; values are up to <b>1 MB</b> and list items up to <b>16 KB</b>. For bigger files use the <a href="cdn.html">CDN</a>; for video use <a href="live-cdn.html">Live CDN</a>.</li>
-    <li>Writes with the public key are limited to 120 a minute per network, and each network can create 20 stores a day. Each store allows 30 sign-ups an hour per network, and 10 sign-in attempts a minute per username and network.</li>
-    <li>Passwords are kept only as one-way scrypt hashes; sign-in tokens last 90 days and only their fingerprints are kept.</li>
+    <li>Each store holds up to <b>1 GB</b>; values are up to <b>1 MB</b> and list items up to <b>16 KB</b>. For bigger files use the <a href="cdn.html">CDN</a>; for video use <a href="live-cdn.html">Live CDN</a>.</li>
+    <li>Writes with the public key are limited to 120 a minute per network, and each network can create 20 stores a day. Each store allows 30 sign-ups an hour per network, and 10 sign-in attempts a minute per handle and network.</li>
+    <li>Passwords are kept only as <b>Argon2id</b> hashes (19 MB memory, 2 passes), never the password itself. Sign-in tokens last 90 days, and only their fingerprints are kept.</li>
     <li>Everything is encrypted on the server's disk with a key unique to each store, and the server keeps only fingerprints of your keys. Set members are stored encrypted too, and only the secret key can list them.</li>
     <li>The public key is public by design: anyone who sees your web page can use it within its permissions. Give it only the permissions your page needs, and make a new one if it is abused.</li>
   </ul>

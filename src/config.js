@@ -101,6 +101,11 @@ export function loadConfig(overrides = {}) {
         raw: env.FF_CDN_GITHUB_RAW || 'https://raw.githubusercontent.com',
       },
     },
+    // FastFlare Data: room per store, and for all stores together (so the disk can't fill up).
+    data: {
+      storeMaxBytes: int(env.FF_DATA_STORE_MB, 1024) * 1048576,
+      totalMaxBytes: int(env.FF_DATA_TOTAL_GB, 20) * 1073741824,
+    },
     captchaBaseBits: int(env.FF_CAPTCHA_BITS, 16),
     quotaSoft: int(env.FF_QUOTA_SOFT, 1),
     puzzleMinMs: int(env.FF_PUZZLE_MIN_MS, 800),
