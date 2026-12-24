@@ -1,0 +1,45 @@
+plugins { id 'com.android.application' }
+
+def ver = new Properties()
+rootProject.file('version.properties').withInputStream { ver.load(it) }
+
+// signing.properties is private and never committed. It points at the one permanent key.
+def keyFile = rootProject.file('signing.properties')
+def key = new Properties()
+if (keyFile.exists()) keyFile.withInputStream { key.load(it) }
+
+android {
+    namespace 'org.fastflare.mail'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'org.fastflare.mail' // never change: this is what makes it the same app
+        minSdk 26
+        targetSdk 35
+        versionCode((project.findProperty('testVersion') ?: ver.VERSION_CODE).toInteger())
+        versionName((project.findProperty('testName') ?: ver.VERSION_NAME).toString())
+        buildConfigField 'String', 'SERVER', '"https://mail.fastflare.org"'
+        buildConfigField 'String', 'UPDATES', '"https://raw.githubusercontent.com/ArthWarrior3201/FastFlare/main/docs/downloads/mail/latest.json"'
+        manifestPlaceholders = [cleartext: 'false']
+    }
+    signingConfigs {
+        release {
+            if (keyFile.exists()) {
+                storeFile rootProject.file(key.storeFile)
+                storePassword key.storePassword
+                keyAlias key.keyAlias
+                keyPassword key.keyPassword
+            }
+        }
+    }
+    buildTypes {
+        release { if (keyFile.exists()) signingConfig signingConfigs.release }
+        debug { // only for the emulator test: talks to a test server on the computer
+            buildConfigField 'String', 'SERVER', '"http://10.0.2.2:8025"'
+            buildConfigField 'String', 'UPDATES', '"http://10.0.2.2:8026/latest.json"'
+            manifestPlaceholders = [cleartext: 'true']
+        }
+    }
+    buildFeatures { buildConfig true }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+    lint { abortOnError true; checkReleaseBuilds true; disable 'SetJavaScriptEnabled', 'OldTargetApi', 'GradleDependency', 'AndroidGradlePluginVersion' }
+}

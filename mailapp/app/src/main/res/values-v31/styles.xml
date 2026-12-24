@@ -1,0 +1,5 @@
+<resources>
+    <style name="App" parent="AppBase">
+        <item name="android:windowSplashScreenBackground">@color/night</item>
+    </style>
+</resources>

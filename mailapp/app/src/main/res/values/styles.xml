@@ -1,0 +1,12 @@
+<resources>
+    <color name="night">#07091a</color>
+    <style name="AppBase" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/night</item>
+        <item name="android:colorBackground">@color/night</item>
+        <item name="android:colorAccent">#ff9956</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:forceDarkAllowed" xmlns:tools="http://schemas.android.com/tools" tools:targetApi="q">false</item>
+    </style>
+    <style name="App" parent="AppBase" />
+</resources>

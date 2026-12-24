@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; base-uri 'none'; form-action 'none'">
+<title>FastFlare Mail</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+<defs>
+<linearGradient id="flare" x1="0" y1="0" x2=".4" y2="1"><stop stop-color="#ffac40"/><stop offset="1" stop-color="#ff387e"/></linearGradient>
+<symbol id="ico-logo" viewBox="0 0 32 38"><path fill="url(#flare)" stroke="none" d="M15 0C17 11 2 15 2 24a14 14 0 1 0 28 0q0-7-6-12 1 6-3 8C24 11 20 4 15 0Z"/><path fill="white" stroke="none" d="M16 36a6.6 6.6 0 0 1-6-7q0-4 5-8-1 4 4 6l2-2q4 10-5 11"/></symbol>
+<linearGradient id="sun" x2="0" y2="1"><stop stop-color="#ffe49b"/><stop offset=".45" stop-color="#ff8a3d"/><stop offset="1" stop-color="#ff367e"/></linearGradient>
+<linearGradient id="ridge" x2="0" y2="1"><stop stop-color="#7941c2"/><stop offset="1" stop-color="#261a63"/></linearGradient>
+<linearGradient id="hill" x2="0" y2="1"><stop stop-color="#292166"/><stop offset="1" stop-color="#0c0c2b"/></linearGradient>
+<radialGradient id="glow"><stop stop-color="#ff8447" stop-opacity=".94"/><stop offset=".4" stop-color="#ff356e" stop-opacity=".38"/><stop offset="1" stop-color="#ed206f" stop-opacity="0"/></radialGradient>
+<symbol id="horizon" viewBox="0 0 1600 520" preserveAspectRatio="xMidYMax slice">
+<circle cx="1300" cy="310" r="365" fill="url(#glow)"/>
+<circle cx="1300" cy="310" r="122" fill="url(#sun)"/>
+<path fill="url(#ridge)" d="M0 244 104 206 179 250 223 234 331 300 404 275 603 367 1010 417 1141 329 1183 340 1286 291 1370 323 1466 235 1530 258 1600 228V520H0Z"/>
+<path fill="#493094" d="M0 260 81 285 157 272 346 362 413 355 607 408 922 441 1135 379 1231 390 1424 322 1496 338 1600 290V520H0Z"/>
+<path fill="url(#hill)" d="M0 285 37 278 170 334 202 327 393 411 461 403 800 484 1104 420 1190 433 1291 397 1340 406 1470 340 1600 304V520H0Z"/>
+<path fill="#0a0c26" d="M0 338 100 361 222 417 276 414 393 450 651 488 1038 480 1292 444 1440 392 1490 403 1600 356V520H0Z"/>
+<path fill="#07091a" d="M0 404 220 459 330 467 560 520H0ZM1150 520 1340 468 1433 462 1600 413V520Z"/>
+<path d="M-10 174Q110 71 180 120C248 170 169 203 164 142Q158 100 270 61" fill="none" stroke="#ffbeaa" stroke-width="2" stroke-dasharray="6 10"/>
+<g transform="translate(268 32) rotate(4)"><path fill="#ffabb0" d="M0 28 78 0 51 60 31 40 18 52 17 36Z"/><path fill="#fff0dc" d="M0 28 78 0 17 36Z"/><path fill="#ff5184" d="M17 36 78 0 27 39 18 52Z"/><path fill="#ff885c" d="M27 39 78 0 51 60Z"/></g>
+</symbol>
+<symbol id="ico-inbox" viewBox="0 0 24 24"><path d="m3 13 3-9h12l3 9v6H3zM3 13h5l2 3h4l2-3h5"/></symbol>
+<symbol id="ico-sent" viewBox="0 0 24 24"><path d="M21 3 3 10l8 3 3 8zM11 13 21 3"/></symbol>
+<symbol id="ico-drafts" viewBox="0 0 24 24"><path d="M5 3h10l4 4v14H5zM14 3v5h5M9 12h6m-6 4h4"/></symbol>
+<symbol id="ico-write" viewBox="0 0 24 24"><path d="M12 5H4v15h15v-8M9 15l1-4L19 2l3 3-9 9z"/></symbol>
+<symbol id="ico-eye" viewBox="0 0 24 24"><path d="M2 12Q12-4 22 12 12 28 2 12Z"/><circle cx="12" cy="12" r="3"/></symbol>
+<symbol id="ico-hide" viewBox="0 0 24 24"><path d="M3 3l18 18M3 9l-1 3q6 10 14 6M8 6q8-3 14 6l-2 3"/></symbol>
+<symbol id="ico-search" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></symbol>
+<symbol id="ico-arrow" viewBox="0 0 24 24"><path d="M4 12h16m-6-6 6 6-6 6"/></symbol>
+<symbol id="ico-back" viewBox="0 0 24 24"><path d="M20 12H4m6 6-6-6 6-6"/></symbol>
+<symbol id="ico-close" viewBox="0 0 24 24"><path d="M6 6l12 12M6 18 18 6"/></symbol>
+<symbol id="ico-logout" viewBox="0 0 24 24"><path d="M10 4H4v16h6m0-8h11l-5-5m5 5-5 5"/></symbol>
+<symbol id="ico-mail" viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="3"/><path d="m3 7 9 6 9-6"/></symbol>
+<symbol id="ico-lock" viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 1 1 8 0v3m-4 4v3"/></symbol>
+<symbol id="ico-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-1 5m1-12v7h-7"/></symbol>
+<symbol id="ico-clip" viewBox="0 0 24 24"><path d="m20 11-8 8a6 6 0 0 1-9-8l8-8a4 4 0 0 1 6 6l-8 8a2 2 0 0 1-3-3l8-8"/></symbol>
+<symbol id="ico-reply" viewBox="0 0 24 24"><path d="m10 4-7 7 7 7v-4q8 0 11 6 0-12-11-12Z"/></symbol>
+<symbol id="ico-bell" viewBox="0 0 24 24"><path d="M6 16V10a6 6 0 1 1 12 0v6l2 2H4zM10 21h4"/></symbol>
+<symbol id="ico-update" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 20h16"/></symbol>
+<symbol id="ico-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21q0-7 8-7t8 7"/></symbol>
+<symbol id="ico-cloud" viewBox="0 0 24 24"><path d="M3 3l18 18M8 7a6 6 0 0 1 10 4 4 4 0 0 1 3 6M6 9a5 5 0 0 0 1 10h10"/></symbol>
+</defs></svg>
+<main id="root"></main>
+<div id="layers"></div>
+<div id="toast" role="status" hidden></div>
+<script src="config.js"></script>
+<script src="app.js"></script>
+</body></html>
