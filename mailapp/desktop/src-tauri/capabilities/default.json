@@ -1,0 +1,1 @@
+{ "identifier": "default", "description": "The page may only call the app's own command", "windows": ["main"], "permissions": ["core:event:default"] }

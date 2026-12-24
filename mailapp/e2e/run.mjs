@@ -47,6 +47,19 @@ if (sdk >= 33) sh(`pm grant ${PKG} android.permission.POST_NOTIFICATIONS`)
 sh(`appops set ${PKG} REQUEST_INSTALL_PACKAGES allow`)
 sh('settings put secure immersive_mode_confirmations confirmed')
 launch(); await attach()
+const releaseStarts = async () => {
+  try { adb('uninstall', PKG) } catch {}
+  adb('logcat', '-c'); adb('install', release); launch()
+  const word = sdk < 28 ? /quick update/ : /Welcome back/
+  await until('release build shows its first screen', () => { sh('uiautomator dump /sdcard/u.xml'); return word.test(sh('cat /sdcard/u.xml')) }, 120000)
+  shot('8-release')
+  if (/FATAL EXCEPTION/.test(adb('logcat', '-d'))) throw Error('FAIL release build crashed')
+}
+if (sdk < 28) { // this emulator's web view is from 2017; phones that get Play Store updates have a current one
+  await until('an outdated web view gets a clear message and a fix', () => js('/quick update/.test(document.body.textContent)&&!!document.querySelector("#fix")'))
+  await sleep(1000); shot('1-old-webview')
+  await releaseStarts(); console.log('ALL PASSED'); process.exit(0)
+}
 await until('sign-in screen', () => js('!!document.querySelector("#entry")'))
 await until('room for the status bar', () => js('parseInt(getComputedStyle(document.documentElement).getPropertyValue("--top"))>10'))
 await sleep(1500); shot('1-signin')
@@ -76,7 +89,10 @@ await until('expired sign-in renews by itself', async () => (await mail('/_count
 sh('input keyevent 3'); await sleep(1000)
 const added = await mail('/_new')
 await until('new mail raises an alert', () => { sh(`cmd jobscheduler run -f ${PKG} 1`); return sh('dumpsys notification --noredact').includes('Boarding at gate 14') })
-sh('cmd statusbar expand-notifications'); await sleep(1500); shot('5-alert'); sh('cmd statusbar collapse')
+await sleep(2500)
+if (!new RegExp('NotificationRecord\\([^\\n]*' + PKG).test(sh('dumpsys notification --noredact').split(/Archive|mArchive/)[0])) throw Error('FAIL the alert did not stay up')
+pass('the alert stays up')
+sh('cmd statusbar expand-notifications'); await sleep(2500); shot('5-alert'); sh('cmd statusbar collapse')
 sh(`am start -n ${PKG}/.MainActivity --activity-single-top --el message ${added.id}`)
 await until('alert opens its message', () => js('document.querySelector(".page.read h1")?.textContent==="Boarding at gate 14"'))
 
@@ -103,8 +119,5 @@ await until('same sign-in after the update', async () => await rows() === 4 && a
 if (sh(`pm list packages ${PKG}`).trim().split('\n').length !== 1) throw Error('FAIL second app installed')
 pass('still one app, not two')
 
-adb('uninstall', PKG); adb('logcat', '-c')
-adb('install', release); launch(); await sleep(6000); shot('8-release')
-if (!sh(`pidof ${PKG}`).trim() || /FATAL EXCEPTION/.test(adb('logcat', '-d'))) throw Error('FAIL release build crashed')
-pass('release build starts')
+await releaseStarts()
 console.log('ALL PASSED'); process.exit(0)

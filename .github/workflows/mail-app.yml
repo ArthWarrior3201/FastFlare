@@ -38,7 +38,7 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
-      matrix: { api: [30, 35] }
+      matrix: { api: [26, 30, 35] }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -64,8 +64,76 @@ jobs:
         uses: actions/upload-artifact@v4
         with: { name: "shots-${{ matrix.api }}", path: shots }
 
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, test: --bundles nsis, args: --bundles nsis }
+          - { os: macos-latest, test: --bundles app, args: '--target universal-apple-darwin --bundles app,dmg' }
+    runs-on: ${{ matrix.os }}
+    defaults: { run: { shell: bash, working-directory: mailapp/desktop } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: dtolnay/rust-toolchain@stable
+        with: { targets: "${{ runner.os == 'macOS' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}" }
+      - uses: swatinem/rust-cache@v2
+        with: { workspaces: mailapp/desktop/src-tauri -> target }
+      - run: npm install --no-audit --no-fund && npx tauri icon icon.png
+      - name: Test copies 1.0.0 and 1.1.0, updating from one to the other
+        env: { FFMAIL_SERVER: 'http://127.0.0.1:8025' }
+        run: |
+          set -e
+          CI=true npx tauri signer generate -w "$RUNNER_TEMP/test.key" -p t > /dev/null
+          export TAURI_SIGNING_PRIVATE_KEY="$(cat "$RUNNER_TEMP/test.key")" TAURI_SIGNING_PRIVATE_KEY_PASSWORD=t
+          mkdir -p t/feed shots
+          for V in 1.0.0 1.1.0; do
+            node -e 'const [,v,k]=process.argv;console.log(JSON.stringify({version:v,bundle:{createUpdaterArtifacts:true},plugins:{updater:{pubkey:require("fs").readFileSync(k,"utf8").trim(),endpoints:["http://127.0.0.1:8026/desktop.json"],dangerousInsecureTransportProtocol:true}}}))' $V "$RUNNER_TEMP/test.key.pub" > t/$V.json
+            npx tauri build ${{ matrix.test }} --config t/$V.json
+            if [ "$RUNNER_OS" = Windows ]; then cp "src-tauri/target/release/bundle/nsis/FastFlare Mail_${V}_x64-setup.exe" t/$V.exe; cp "src-tauri/target/release/bundle/nsis/FastFlare Mail_${V}_x64-setup.exe.sig" t/$V.sig
+            else rm -rf t/$V && mkdir t/$V && ditto "src-tauri/target/release/bundle/macos/FastFlare Mail.app" "t/$V/FastFlare Mail.app"; cp "src-tauri/target/release/bundle/macos/FastFlare Mail.app.tar.gz" t/$V.tar.gz; cp "src-tauri/target/release/bundle/macos/FastFlare Mail.app.tar.gz.sig" t/$V.sig; fi
+          done
+          EXT=$([ "$RUNNER_OS" = Windows ] && echo exe || echo tar.gz); cp t/1.1.0.$EXT t/feed/new.$EXT
+          node -e 'const s=require("fs").readFileSync("t/1.1.0.sig","utf8"),p={signature:s,url:"http://127.0.0.1:8026/new."+process.argv[1]};console.log(JSON.stringify({version:"1.1.0",notes:"Test update.",platforms:{"windows-x86_64":p,"darwin-aarch64":p,"darwin-x86_64":p}}))' $EXT > t/feed/desktop.json
+          if [ "$RUNNER_OS" = Windows ]; then
+            ./t/1.0.0.exe //S; sleep 3; APP="$(cygpath -w "$LOCALAPPDATA/FastFlare Mail/fastflare-mail.exe")"; python -u ../e2e/mock.py t/feed & 
+          else ditto "t/1.0.0/FastFlare Mail.app" "/Applications/FastFlare Mail.app"; APP="/Applications/FastFlare Mail.app"; python3 -u ../e2e/mock.py t/feed & fi
+          sleep 2; set -o pipefail
+          node ../e2e/desktop.mjs "$PWD/shots" "$APP" feed 2>&1 | tee shots/log.txt
+          [ "$RUNNER_OS" = Windows ] || { ls -l "$HOME/Library/Application Support/org.fastflare.mail/sign-in" | tee -a shots/log.txt; rm -rf "/Applications/FastFlare Mail.app" "$HOME/Library/Application Support/org.fastflare.mail"; }
+      - name: The real apps
+        if: ${{ !cancelled() }}
+        run: |
+          set -e
+          V=$(sed -n 's/^VERSION_NAME=//p' ../version.properties | tr -d '\r'); mkdir -p out shots
+          echo "{\"version\":\"$V\"}" > v.json
+          rm -rf src-tauri/target/*/release/bundle src-tauri/target/release/bundle
+          npx tauri build ${{ matrix.args }} --config v.json
+          if [ "$RUNNER_OS" = Windows ]; then
+            cp src-tauri/target/release/bundle/nsis/*-setup.exe out/FastFlare-Mail-Setup.exe
+            ./out/FastFlare-Mail-Setup.exe //S; sleep 4; "$LOCALAPPDATA/FastFlare Mail/fastflare-mail.exe" & sleep 12
+            tasklist | grep -i fastflare-mail && echo "ok   the real installer installs an app that starts" | tee -a shots/log.txt
+            powershell -NoProfile -Command "Add-Type -AssemblyName System.Windows.Forms,System.Drawing;\$b=[System.Windows.Forms.Screen]::PrimaryScreen.Bounds;\$i=New-Object System.Drawing.Bitmap \$b.Width,\$b.Height;[System.Drawing.Graphics]::FromImage(\$i).CopyFromScreen(0,0,0,0,\$i.Size);\$i.Save('$(cygpath -w "$PWD/shots/7-release.png")')" || true
+          else
+            B=src-tauri/target/universal-apple-darwin/release/bundle
+            cp $B/dmg/*.dmg out/FastFlare-Mail.dmg
+            tar czf out/FastFlare-Mail.app.tar.gz -C $B/macos "FastFlare Mail.app"
+            hdiutil attach -nobrowse -mountpoint /tmp/dmg out/FastFlare-Mail.dmg && ditto "/tmp/dmg/FastFlare Mail.app" "/Applications/FastFlare Mail.app" && hdiutil detach /tmp/dmg
+            codesign --verify --deep --strict "/Applications/FastFlare Mail.app"; lipo -archs "/Applications/FastFlare Mail.app/Contents/MacOS/fastflare-mail" | tee -a shots/log.txt
+            open "/Applications/FastFlare Mail.app"; sleep 10; pgrep -x fastflare-mail && echo "ok   the app in the dmg starts" | tee -a shots/log.txt
+            screencapture -x shots/7-release.png || true
+          fi
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: "desktop-${{ runner.os }}", path: mailapp/desktop/out, if-no-files-found: warn }
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: "shots-${{ runner.os }}", path: mailapp/desktop/shots, if-no-files-found: warn }
+
   results: # test branch only: leaves the unsigned build, logs and screenshots on branch mail-app-build
-    needs: [build, emulator]
+    needs: [build, emulator, desktop]
     if: ${{ !cancelled() && github.ref == 'refs/heads/mail-app' }}
     runs-on: ubuntu-latest
     steps:
@@ -74,25 +142,28 @@ jobs:
         with: { path: /tmp/r }
       - run: |
           rm -f /tmp/r/build/debug*.apk
-          echo "build=${{ needs.build.result }} emulator=${{ needs.emulator.result }} commit=${{ github.sha }}" > /tmp/r/status.txt
+          echo "build=${{ needs.build.result }} emulator=${{ needs.emulator.result }} desktop=${{ needs.desktop.result }} commit=${{ github.sha }}" > /tmp/r/status.txt
           git config user.name "FastFlare Builds"; git config user.email "builds@users.noreply.github.com"
           git checkout --orphan mail-app-build && git rm -rfq . && cp -r /tmp/r/. . && git add -A && git commit -qm "Mail app build ${{ github.run_id }}" && git push -fq origin mail-app-build
 
   publish: # main only: signs with the permanent key and publishes the update that phones look for
-    needs: [build, emulator]
+    needs: [build, emulator, desktop]
     if: ${{ github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
     env:
       KEY: ${{ secrets.MAIL_KEYSTORE }}
       PASS: ${{ secrets.MAIL_KEYSTORE_PASSWORD }}
+      UPDATER: ${{ secrets.MAIL_UPDATER_KEY }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with: { name: build, path: apk }
+      - uses: actions/download-artifact@v4
+        with: { pattern: desktop-*, path: desk, merge-multiple: true }
       - name: Sign and publish
         run: |
           set -euo pipefail
-          if [ -z "$KEY" ]; then echo "::error::Add the MAIL_KEYSTORE and MAIL_KEYSTORE_PASSWORD secrets first. Nothing was published."; exit 1; fi
+          if [ -z "$KEY" ] || [ -z "$PASS" ] || [ -z "$UPDATER" ]; then echo "::error::Add the MAIL_KEYSTORE, MAIL_KEYSTORE_PASSWORD and MAIL_UPDATER_KEY secrets first. Nothing was published."; exit 1; fi
           set -a; . <(grep -E '^VERSION_' mailapp/version.properties); set +a
           D=docs/downloads/mail; mkdir -p $D
           OLD=$(node -p "try{require('./$D/latest.json').versionCode}catch{0}")
@@ -104,10 +175,16 @@ jobs:
           rm -f "$RUNNER_TEMP/k"
           GOT=$($BT/apksigner verify --print-certs $D/FastFlare-Mail.apk | sed -n 's/.*certificate SHA-256 digest: //p' | head -1)
           [ "$GOT" = "$(cat mailapp/signing-cert.sha256)" ] || { echo "::error::Wrong signing key. Phones would refuse this as an update, so nothing was published."; exit 1; }
+          cp desk/FastFlare-Mail-Setup.exe desk/FastFlare-Mail.dmg desk/FastFlare-Mail.app.tar.gz $D/
+          (cd "$RUNNER_TEMP" && npm install --silent --no-audit --no-fund @tauri-apps/cli@2)
+          printf %s "$UPDATER" > "$RUNNER_TEMP/u"
+          for f in FastFlare-Mail-Setup.exe FastFlare-Mail.app.tar.gz; do "$RUNNER_TEMP/node_modules/.bin/tauri" signer sign -f "$RUNNER_TEMP/u" -p "$PASS" "$D/$f" > /dev/null; done
+          rm -f "$RUNNER_TEMP/u"
+          node mailapp/feed.mjs $D
           node -e '
             const fs=require("fs"),b=fs.readFileSync(process.argv[1]+"/FastFlare-Mail.apk");
             const notes=(fs.readFileSync("mailapp/version.properties","utf8").match(/^NOTES=(.*)$/m)||[])[1]||"";
             fs.writeFileSync(process.argv[1]+"/latest.json",JSON.stringify({versionCode:+process.env.VERSION_CODE,versionName:process.env.VERSION_NAME,notes,file:"FastFlare-Mail.apk",bytes:b.length,sha256:require("crypto").createHash("sha256").update(b).digest("hex")},null,2))' $D
           git config user.name "FastFlare Builds"; git config user.email "builds@users.noreply.github.com"
-          git add $D && git commit -qm "FastFlare Mail $VERSION_NAME"
+          rm -f $D/*.sig; git add $D && git commit -qm "FastFlare Mail $VERSION_NAME"
           for i in 1 2 3; do git pull --rebase -q && git push -q && break; sleep 5; done

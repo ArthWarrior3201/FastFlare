@@ -8,6 +8,11 @@ const iconButton = (id, title, symbol) => `<button type="button" class="icon" id
 const brand = `<div class="brand">${icon('logo')}<b>Fast<span>Flare</span></b><em>Mail</em></div>`
 
 /* ---------- Bridge ---------- */
+// On Mac and Windows the same calls go to the desktop app (mailapp/desktop) instead of Java.
+if (!window.Native && window.__TAURI__) window.Native = {
+  call: (id, op, args) => window.__TAURI__.core.invoke('call', {op, args: JSON.parse(args)})
+    .then(d => FF.reply(id, true, d), e => FF.reply(id, false, {status: -1, message: String(e)}))
+}
 const waiting = new Map()
 let calls = 0
 const native = (op, args = {}) => new Promise((resolve, reject) => {
@@ -122,6 +127,7 @@ function gate(mode, message) {
     $('eye').setAttribute('aria-label', showing ? 'Show password' : 'Hide password')
   }
   const fail = text => { $('error').textContent = text; $('error').hidden = false; $('error').scrollIntoView({block: 'nearest'}) }
+  if (info.desktop) $(up ? 'name' : 'username').focus()
   $('entry').onsubmit = async e => {
     e.preventDefault()
     const data = {username: $('username').value.trim(), password: $('password').value}
@@ -135,6 +141,7 @@ function gate(mode, message) {
     $('error').hidden = true
     try {
       checked(await native('signin', {path: up ? CONFIG.signupPath : '/api/login', body: data, stay: $('stay').checked}))
+      info.stay = $('stay').checked
       await enter()
     } catch (err) {
       if (!$('entry')) return toast(err.message)
@@ -190,14 +197,15 @@ async function signedOut() {
 
 /* ---------- Mailbox ---------- */
 function mailbox() {
-  root.innerHTML = `<div class="app"><header><div class="bar">${brand}<button class="icon" id="me" aria-label="Your account">${avatar(user.name)}</button></div>
+  root.innerHTML = `<div class="app"><header><div class="bar">${brand}<span class="space"></span>${info.desktop ? iconButton('again', 'Refresh', 'refresh') : ''}<button class="icon" id="me" aria-label="Your account">${avatar(user.name)}</button></div>
     <form class="field search" id="find">${icon('search')}<input id="q" type="search" enterkeyhint="search" placeholder="Search inbox" aria-label="Search mail" autocomplete="off">${iconButton('clear', 'Clear search', 'close')}</form></header>
     <div class="notice" id="notice" hidden></div>
     <div class="list" id="list"><div class="pull" id="pull">${icon('refresh')}</div><div id="rows"></div></div>
     <nav class="tabs"><button class="primary fab" id="new">${icon('write')}Compose</button>${Object.entries(names).map(([k, v]) => `<button data-folder="${k}"><span>${icon(k)}<i hidden></i></span>${v}</button>`).join('')}</nav></div>
-    <div class="split"><div class="sky"></div>${empty('Select a message', 'Choose a message from the list to read it here.', 'mail')}</div>`
+    <div class="split">${landscape()}${empty('Select a message', 'Choose a message from the list to read it here.', 'mail')}</div>`
   $('clear').hidden = true
   $('me').onclick = account
+  if ($('again')) $('again').onclick = async () => { $('again').classList.add('spin'); await load(true); $('again')?.classList.remove('spin') }
   $('new').onclick = () => compose()
   document.querySelectorAll('[data-folder]').forEach(b => b.onclick = () => show(b.dataset.folder))
   let typing
@@ -239,7 +247,7 @@ function paint(busy) {
   })
   $('rows').innerHTML = rows.length ? rows.map(rowHTML).join('') + (more ? `<div class="more spin">${icon('refresh')}</div>` : '')
     : busy || loading ? '<div class="ghost"><i></i><div><i></i><i></i></div></div>'.repeat(7)
-    : offline ? empty("Can't load mail", 'Pull down to try again.', 'cloud')
+    : offline ? empty("Can't load mail", info.desktop ? 'Choose Retry above.' : 'Pull down to try again.', 'cloud')
     : query ? empty('No results', 'Try another search.', 'search')
     : empty('No messages', {inbox: 'New mail will appear here.', sent: 'Messages you send will appear here.', drafts: 'Saved messages will appear here.'}[folder], folder)
 }
@@ -437,7 +445,7 @@ function compose(from = {}) {
 /* ---------- Account, notifications and updates ---------- */
 function account() {
   const l = sheet(`<div class="who">${avatar(user.name)}<div><h2>${esc(user.name)}</h2><small>${esc(user.alias + '@' + user.domain)}</small></div></div>
-    <label class="item">${icon('bell')}<span>New mail alerts<small id="alertNote">${info.stay ? 'Checks about every 15 minutes' : 'Works while “Keep me signed in” is on'}</small></span><input type="checkbox" class="switch" id="alerts" ${info.notify ? 'checked' : ''}></label>
+    <label class="item">${icon('bell')}<span>New mail alerts<small id="alertNote">${info.desktop ? 'While FastFlare Mail is open' : info.stay ? 'Checks about every 15 minutes' : 'Works while “Keep me signed in” is on'}</small></span><input type="checkbox" class="switch" id="alerts" ${info.notify ? 'checked' : ''}></label>
     <button class="item" id="upd">${icon('update')}<span>${info.update ? 'Update available' : 'Check for updates'}<small>Version ${esc(info.versionName)}</small></span></button>
     <button class="item" id="bye">${icon('logout')}<span>Log out</span></button>`)
   l.el.querySelector('#alerts').onchange = async e => {
@@ -483,11 +491,21 @@ window.FF = {
   event(name, d) {
     if (name === 'insets') { document.documentElement.style.setProperty('--top', d.top + 'px'); document.documentElement.style.setProperty('--bottom', d.bottom + 'px') }
     if (name === 'progress') { const bar = document.querySelector('.track i'); if (bar) bar.style.width = d.percent + '%' }
-    if (name === 'resume' && user?.uid > 0 && !stack.length && !query && $('rows')) load(true)
+    if (name === 'resume' && user?.uid > 0 && !stack.some(l => !l.reader) && !query && $('rows') && $('list').scrollTop < 200) load(true)
     if (name === 'openMessage') { if (user?.uid > 0 && $('rows')) { stack.filter(l => l.reader).forEach(l => l.close()); open(d.id) } else openWhenReady = d.id }
   },
   back
 }
+
+/* Keyboard, for computers and tablets with one */
+addEventListener('keydown', e => {
+  const cmd = e.ctrlKey || e.metaKey, writing = document.querySelector('#text')
+  if (e.key === 'Escape' && (stack.length || query)) { e.preventDefault(); back() }
+  else if (cmd && e.key === 'Enter' && writing) { e.preventDefault(); $('send').click() }
+  else if (cmd && e.key.toLowerCase() === 'n' && $('new') && !stack.some(l => !l.reader)) { e.preventDefault(); compose() }
+  else if (cmd && e.key.toLowerCase() === 'f' && $('q') && !stack.some(l => !l.reader)) { e.preventDefault(); $('q').focus() }
+  else if (cmd && e.key.toLowerCase() === 'r') { e.preventDefault(); if ($('rows')) load(true) }
+})
 
 async function start() {
   root.innerHTML = `<div class="splash">${icon('logo')}</div>`
