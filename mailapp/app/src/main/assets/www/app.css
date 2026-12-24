@@ -117,6 +117,7 @@ pre .q{color:#8f99c6;border-left:2px solid #414a86;display:block;padding-left:12
 
 /* Web views from before 2021 ignore gap in rows (check.js notices): space things out the old way */
 .nogap button>*+*,.nogap .field>*+*,.nogap .bar>*+*,.nogap .line>*+*,.nogap .notice>*+*,.nogap .check>*+*,.nogap .meta>*+*,.nogap .who>*+*,.nogap .write label>*+*,.nogap .item>*+*,.nogap .ghost>*+*{margin-left:11px}
+.nogap .primary>svg:first-child,.nogap .quiet>svg:first-child{margin-right:9px}.nogap .primary>svg:last-child:not(:first-child),.nogap #go>svg{margin:0 0 0 9px}
 .nogap .tabs button:not(.fab)>*{margin-left:0}
 
 /* Tablets, unfolded phones and small windows: list and message side by side */

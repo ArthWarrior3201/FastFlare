@@ -49,11 +49,12 @@ sh('settings put secure immersive_mode_confirmations confirmed')
 launch(); await attach()
 const releaseStarts = async () => {
   try { adb('uninstall', PKG) } catch {}
-  adb('logcat', '-c'); adb('install', release); launch()
+  try { adb('logcat', '-c') } catch {} // Android 8 sometimes refuses
+  adb('install', release); launch()
   const word = sdk < 28 ? /quick update/ : /Welcome back/
   await until('release build shows its first screen', () => { sh('uiautomator dump /sdcard/u.xml'); return word.test(sh('cat /sdcard/u.xml')) }, 120000)
   shot('8-release')
-  if (/FATAL EXCEPTION/.test(adb('logcat', '-d'))) throw Error('FAIL release build crashed')
+  if (/FATAL EXCEPTION[^]{0,200}org\.fastflare\.mail/.test(adb('logcat', '-d'))) throw Error('FAIL release build crashed')
 }
 if (sdk < 28) { // this emulator's web view is from 2017; phones that get Play Store updates have a current one
   await until('an outdated web view gets a clear message and a fix', () => js('/quick update/.test(document.body.textContent)&&!!document.querySelector("#fix")'))

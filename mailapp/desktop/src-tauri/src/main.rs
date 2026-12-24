@@ -161,6 +161,13 @@ fn main() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
             let h = app.handle().clone();
+            // On a small laptop screen, fill the screen instead of hanging off the bottom of it.
+            if let Some(w) = h.get_webview_window("main") {
+                if let (Ok(Some(m)), Ok(size)) = (w.current_monitor(), w.outer_size()) {
+                    let room = m.work_area().size;
+                    if size.width > room.width || size.height > room.height { let _ = w.maximize(); }
+                }
+            }
             let saved = settings_file(&h).and_then(|f| fs::read_to_string(f).ok()).and_then(|t| serde_json::from_str::<Value>(&t).ok()).filter(Value::is_object).unwrap_or(json!({}));
             app.manage(Mail { api: Api::new(TEST.unwrap_or("https://mail.fastflare.org")), settings: Mutex::new(saved), update: Mutex::new(None) });
             if TEST.is_some() { let t = h.clone(); std::thread::spawn(move || test_driver(t)); }
