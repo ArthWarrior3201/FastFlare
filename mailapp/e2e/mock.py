@@ -51,5 +51,11 @@ class Mail(BaseHTTPRequestHandler):
             MAIL.append(dict(id=len(MAIL) + 1, folder='sent', sender='nova@fastflare.org', recipient=d['recipient'], subject=d['subject'], body=d['body'], created='2026-12-24 18:05:00', seen=1))
         self.out(200, dict(id=len(MAIL)))
 
-threading.Thread(target=ThreadingHTTPServer(('', 8026), partial(SimpleHTTPRequestHandler, directory=sys.argv[1])).serve_forever, daemon=True).start()
-ThreadingHTTPServer(('', 8025), Mail).serve_forever()
+class Server(ThreadingHTTPServer):
+    def server_bind(self): # skips a name lookup that takes up to a minute on a Mac
+        import socketserver
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = 'test', self.server_address[1]
+
+threading.Thread(target=Server(('', 8026), partial(SimpleHTTPRequestHandler, directory=sys.argv[1])).serve_forever, daemon=True).start()
+Server(('', 8025), Mail).serve_forever()

@@ -45,6 +45,7 @@ console.log('Android API', sdk, '| WebView', sh('dumpsys webviewupdate | grep -m
 adb('install', '-r', v1)
 if (sdk >= 33) sh(`pm grant ${PKG} android.permission.POST_NOTIFICATIONS`)
 sh(`appops set ${PKG} REQUEST_INSTALL_PACKAGES allow`)
+sh('settings put global hide_error_dialogs 1') // the emulator's own apps sometimes freeze
 sh('settings put secure immersive_mode_confirmations confirmed')
 launch(); await attach()
 const releaseStarts = async () => {

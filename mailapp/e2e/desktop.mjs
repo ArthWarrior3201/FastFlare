@@ -26,13 +26,14 @@ function shot(name) {
 async function until(name, f, ms = 60000) {
   const end = Date.now() + ms; let last
   while (Date.now() < end) { try { const v = await f(); if (v) { pass(name); return v } } catch (e) { last = e } await sleep(500) }
-  shot('failed'); console.log('FAIL', name, last?.message || ''); process.exit(1)
+  shot('failed'); console.log('FAIL', name, last?.message || '', '| on screen:', await js('document.body.innerText.slice(0,400)').catch(e => e.message)); process.exit(1)
 }
 const launch = () => OS === 'darwin' ? spawn('open', ['-n', app], {stdio: 'inherit'}) : spawn(app, [], {stdio: 'inherit', detached: true}).unref()
 const quit = () => { try { OS === 'win32' ? execSync('taskkill /IM fastflare-mail.exe /F') : execSync('pkill -x fastflare-mail') } catch {} }
 const mail = async p => (await fetch('http://127.0.0.1:8025' + p)).json()
 const rows = () => js('document.querySelectorAll(".row").length')
 
+await until('test server ready', async () => (await mail('/_count')).sent === 0, 120000)
 launch()
 await until('sign-in screen', () => js('!!document.querySelector("#entry")'), 120000)
 await sleep(1500); shot('1-signin')
