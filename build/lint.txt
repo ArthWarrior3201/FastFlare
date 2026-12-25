@@ -1,0 +1,19 @@
+/home/runner/work/FastFlare/FastFlare/mailapp/app/src/main/java/org/fastflare/mail/Alerts.java:55: Warning: Consider using apply() instead; commit writes its data to persistent storage immediately, whereas apply will handle it in the background [ApplySharedPref]
+        if (newest > settings(c).getLong("newest", -1)) settings(c).edit().putLong("newest", newest).commit();
+                                                                                                     ~~~~~~~~
+/home/runner/work/FastFlare/FastFlare/mailapp/app/src/main/java/org/fastflare/mail/MainActivity.java:173: Warning: Consider using apply() instead; commit writes its data to persistent storage immediately, whereas apply will handle it in the background [ApplySharedPref]
+                Alerts.settings(this).edit().putBoolean("notify", on).commit();
+                                                                      ~~~~~~~~
+/home/runner/work/FastFlare/FastFlare/mailapp/app/src/main/java/org/fastflare/mail/Vault.java:52: Warning: Consider using apply() instead; commit writes its data to persistent storage immediately, whereas apply will handle it in the background [ApplySharedPref]
+        if (value == null) { prefs.edit().remove(name).commit(); return; }
+                                                       ~~~~~~~~
+/home/runner/work/FastFlare/FastFlare/mailapp/app/src/main/java/org/fastflare/mail/Vault.java:59: Warning: Consider using apply() instead; commit writes its data to persistent storage immediately, whereas apply will handle it in the background [ApplySharedPref]
+            prefs.edit().putString(name, Base64.encodeToString(all, Base64.NO_WRAP)).commit();
+                                                                                     ~~~~~~~~
+
+   Explanation for issues of type "ApplySharedPref":
+   Consider using apply() instead of commit on shared preferences. Whereas
+   commit blocks and writes its data to persistent storage immediately, apply
+   will handle it in the background.
+
+0 errors, 4 warnings

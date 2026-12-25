@@ -1,0 +1,8 @@
+Android API 26 | WebView Current WebView Update Service state
+ok   app page running
+ok   an outdated web view gets a clear message and a fix
+failed to clear the 'main' log
+ERROR: null root node returned by UiTestAutomationBridge.
+cat: /sdcard/u.xml: No such file or directory
+ok   release build shows its first screen
+ALL PASSED

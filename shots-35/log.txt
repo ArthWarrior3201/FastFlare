@@ -1,0 +1,31 @@
+Android API 35 | WebView Current WebView Update Service state
+ok   app page running
+ok   sign-in screen
+ok   room for the status bar
+ok   server asks to secure the account first
+ok   secured, inbox shows mail
+ok   message opens
+ok   back button closes the message
+ok   compose opens
+ok   typing works
+ok   mail sent once
+ok   writing screen closes
+ok   expired sign-in renews by itself
+ok   new mail raises an alert
+ok   the alert stays up
+Warning: Activity not started, its current task has been brought to the front
+ok   alert opens its message
+ok   app page running
+ok   still signed in after a restart
+ok   update offered
+ok   Android's own update prompt
+ok   updated in place to version 2
+ok   app page running
+ok   same sign-in after the update
+ok   still one app, not two
+All files should be loaded. Notifying the device.
+ERROR: null root node returned by UiTestAutomationBridge.
+ERROR: null root node returned by UiTestAutomationBridge.
+ERROR: null root node returned by UiTestAutomationBridge.
+ok   release build shows its first screen
+ALL PASSED

@@ -1,0 +1,18 @@
+ok   test server ready
+ok   sign-in screen
+ok   wrong password explained
+ok   server asks to secure the account first
+ok   secured, inbox shows mail
+ok   message opens
+ok   compose opens
+ok   mail sent once
+ok   expired sign-in renews by itself
+ok   new mail appears by itself
+ok   still signed in after a restart
+ok   update offered
+ok   updated in place and reopened, from 1.0.0 to 1.1.0
+ok   same sign-in after the update
+ALL PASSED
+-rw-------  1 runner  staff  105 Dec 25 03:20 /Users/runner/Library/Application Support/org.fastflare.mail/sign-in
+x86_64 arm64
+ok   the app in the dmg starts

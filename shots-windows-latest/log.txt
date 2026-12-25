@@ -1,0 +1,17 @@
+ok   test server ready
+ok   sign-in screen
+ok   wrong password explained
+ok   server asks to secure the account first
+ok   secured, inbox shows mail
+ok   message opens
+ok   compose opens
+ok   mail sent once
+ok   expired sign-in renews by itself
+ok   new mail appears by itself
+ok   still signed in after a restart
+ok   update offered
+ok   updated in place and reopened, from 1.0.0 to 1.1.0
+ok   same sign-in after the update
+ok   still one app, not two
+ALL PASSED
+ok   the real installer installs an app that starts
