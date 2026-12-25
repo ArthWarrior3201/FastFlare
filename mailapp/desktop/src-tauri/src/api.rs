@@ -4,6 +4,8 @@ use serde_json::{json, Value};
 use std::{io::Read, sync::Mutex, time::Duration};
 
 const COOKIE: &str = "__Host-ffmail=";
+/// Proves the security answer was right; lives ten minutes and is never written to storage.
+const RESET: &str = "__Host-ffreset=";
 
 pub struct Reply { pub status: u16, pub body: Vec<u8> } // status 0 = the server could not be reached
 impl Reply {
@@ -14,7 +16,7 @@ impl Reply {
 #[derive(Default, Clone)]
 struct SignIn { cookie: Option<String>, login: Option<String> }
 
-pub struct Api { base: String, now: Mutex<SignIn>, renewing: Mutex<()> }
+pub struct Api { base: String, now: Mutex<SignIn>, renewing: Mutex<()>, reset: Mutex<Option<String>> }
 
 /// Where "Keep me signed in" is remembered. Windows: Credential Manager.
 #[cfg(windows)]
@@ -50,7 +52,7 @@ impl Api {
     pub fn new(base: &str) -> Self {
         let v: Value = vault::load().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or(json!({}));
         let get = |k: &str| v[k].as_str().map(String::from);
-        Api { base: base.into(), now: Mutex::new(SignIn { cookie: get("cookie"), login: get("login") }), renewing: Mutex::new(()) }
+        Api { base: base.into(), now: Mutex::new(SignIn { cookie: get("cookie"), login: get("login") }), renewing: Mutex::new(()), reset: Mutex::new(None) }
     }
     fn state(&self) -> SignIn { self.now.lock().unwrap().clone() }
     fn change(&self, f: impl FnOnce(&mut SignIn)) {
@@ -74,6 +76,16 @@ impl Api {
     pub fn sign_out(&self) {
         if self.state().cookie.is_some() { self.send("/api/logout", Some("{}")); }
         self.forget();
+    }
+    /// For the pages that work without being signed in.
+    pub fn open(&self, path: &str, body: Option<&str>) -> Reply { self.send(path, body) }
+    /// After the server accepted a new password, the remembered sign-in must use it too.
+    pub fn remember(&self, password: &str) {
+        let _one = self.renewing.lock().unwrap();
+        self.change(|s| if let Some(mut v) = s.login.as_deref().and_then(|l| serde_json::from_str::<Value>(l).ok()) {
+            v["password"] = json!(password);
+            s.login = Some(v.to_string());
+        });
     }
     pub fn request(&self, path: &str, body: Option<&str>) -> Reply {
         let used = self.state().cookie;
@@ -99,7 +111,9 @@ impl Api {
             .timeout_connect(Duration::from_secs(15)).timeout_read(Duration::from_secs(60)).build();
         let mut q = agent.request(if body.is_some() { "POST" } else { "GET" }, &format!("{}{}", self.base, path))
             .set("Accept", "application/json").set("User-Agent", "FastFlareMail-Desktop");
-        if let Some(c) = self.state().cookie { q = q.set("Cookie", &format!("{COOKIE}{c}")); }
+        let mut cookies: Vec<String> = self.state().cookie.iter().map(|c| format!("{COOKIE}{c}")).collect();
+        if path.starts_with("/api/recovery/") { cookies.extend(self.reset.lock().unwrap().iter().map(|c| format!("{RESET}{c}"))); }
+        if !cookies.is_empty() { q = q.set("Cookie", &cookies.join("; ")); }
         let sent = match body {
             Some(b) => q.set("Content-Type", "application/json").set("X-Webmail", "1").send_string(b),
             None => q.call(),
@@ -107,6 +121,10 @@ impl Api {
         let r = match sent { Ok(r) | Err(ureq::Error::Status(_, r)) => r, Err(_) => return Reply::none(0) };
         let status = r.status();
         for v in r.all("Set-Cookie") {
+            if let Some(c) = v.strip_prefix(RESET) {
+                let c = c.split(';').next().unwrap_or("").replace('"', "");
+                *self.reset.lock().unwrap() = (!c.is_empty()).then_some(c);
+            }
             if let Some(c) = v.strip_prefix(COOKIE) {
                 let c = c.split(';').next().unwrap_or("").replace('"', "");
                 self.change(|s| s.cookie = (!c.is_empty()).then_some(c));
@@ -131,9 +149,18 @@ mod tests {
         assert!(!a.signed_in());
         assert_eq!(a.sign_in("/api/login", good, Some(good.into())).status, 200);
         assert_eq!(a.request("/api/me", None).status, 200);
+        assert_eq!(a.request("/api/mail?folder=inbox&offset=0", None).status, 403, "security question first");
+        assert_eq!(a.open("/api/recovery/questions", None).status, 200);
+        let setup = r#"{"question":"What was your childhood nickname?","answer":"Comet","password":"correct-horse-1","new_password":"brand-new-pass-2","email":"n@example.com"}"#;
+        assert_eq!(a.request("/api/recovery/setup", Some(setup)).status, 200);
+        a.remember("brand-new-pass-2");
         a.now.lock().unwrap().cookie = Some("expired.value".into());
         assert_eq!(a.request("/api/send", Some(r#"{"recipient":"amy@example.com","subject":"नमस्ते","body":"x"}"#)).status, 200, "renews, then sends");
         assert_eq!(a.request("/api/mail/1", None).status, 200);
+        let ask = |answer: &str| a.open("/api/recovery/verify", Some(&json!({"username":"nova","question":"What was your childhood nickname?","answer":answer}).to_string())).status;
+        let reset = || a.open("/api/recovery/reset", Some(r#"{"username":"nova","password":"third-password-3"}"#)).status;
+        assert_eq!((ask("wrong"), reset()), (400, 403));
+        assert_eq!((ask("comet"), reset(), reset()), (200, 200, 403), "a reset works once");
         a.now.lock().unwrap().login = None;
         a.now.lock().unwrap().cookie = Some("expired.value".into());
         assert_eq!(a.request("/api/me", None).status, 401, "not kept signed in");

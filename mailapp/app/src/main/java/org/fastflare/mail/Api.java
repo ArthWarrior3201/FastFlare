@@ -28,6 +28,9 @@ final class Api {
     }
 
     private static final String COOKIE = "__Host-ffmail=";
+    // Proves the security answer was right; lives ten minutes and is never written to storage.
+    private static final String RESET = "__Host-ffreset=";
+    private volatile String reset;
     private static final Object SIGN_IN = new Object();
     private final String base;
     private final Store store;
@@ -54,6 +57,17 @@ final class Api {
     }
 
     Result request(String path, String body) { return request(path, body, null); }
+
+    /** For the pages that work without being signed in. */
+    Result open(String path, String body) { return send(path, body, null); }
+
+    /** After the server accepted a new password, the remembered sign-in must use it too. */
+    void remember(String newLoginPassword, java.util.function.BinaryOperator<String> replace) {
+        synchronized (SIGN_IN) {
+            String login = store.get("login");
+            if (login != null) store.put("login", replace.apply(login, newLoginPassword));
+        }
+    }
 
     /** With out set, a successful reply is written there instead of being returned. */
     Result request(String path, String body, OutputStream out) {
@@ -88,7 +102,9 @@ final class Api {
             c.setRequestProperty("Accept", "application/json");
             c.setRequestProperty("User-Agent", "FastFlareMail-Android");
             String cookie = store.get("cookie");
-            if (cookie != null) c.setRequestProperty("Cookie", COOKIE + cookie);
+            boolean recovering = reset != null && path.startsWith("/api/recovery/");
+            if (cookie != null || recovering) c.setRequestProperty("Cookie",
+                    (cookie == null ? "" : COOKIE + cookie) + (cookie != null && recovering ? "; " : "") + (recovering ? RESET + reset : ""));
             if (body != null) {
                 byte[] data = body.getBytes(StandardCharsets.UTF_8);
                 c.setRequestMethod("POST");
@@ -105,6 +121,10 @@ final class Api {
             for (Map.Entry<String, List<String>> h : c.getHeaderFields().entrySet()) {
                 if (h.getKey() == null || !h.getKey().equalsIgnoreCase("Set-Cookie")) continue;
                 for (String v : h.getValue()) {
+                    if (v.startsWith(RESET)) {
+                        String token = v.substring(RESET.length()).split(";", 2)[0].replace("\"", "");
+                        reset = token.isEmpty() ? null : token;
+                    }
                     if (!v.startsWith(COOKIE)) continue;
                     String value = v.substring(COOKIE.length()).split(";", 2)[0].replace("\"", "");
                     store.put("cookie", value.isEmpty() ? null : value);

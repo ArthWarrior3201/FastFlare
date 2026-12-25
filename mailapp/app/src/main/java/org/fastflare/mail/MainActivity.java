@@ -19,6 +19,7 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
 
+import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 import org.json.JSONTokener;
@@ -126,7 +127,7 @@ public final class MainActivity extends Activity {
     private static JSONObject result(Api.Result r) throws JSONException {
         Object body = null;
         try { if (!r.body.isEmpty()) body = new JSONTokener(r.body).nextValue(); } catch (JSONException ignored) { }
-        return new JSONObject().put("status", r.status).put("body", body instanceof JSONObject ? body : new JSONObject());
+        return new JSONObject().put("status", r.status).put("body", body instanceof JSONObject || body instanceof JSONArray ? body : new JSONObject());
     }
 
     private void run(int id, String op, JSONObject a) throws Exception {
@@ -138,7 +139,15 @@ public final class MainActivity extends Activity {
                 message = 0;
                 return;
             }
-            case "request": reply(id, result(api.request(a.getString("path"), a.has("body") ? a.getJSONObject("body").toString() : null))); return;
+            case "request": {
+                String path = a.getString("path"), body = a.has("body") ? a.getJSONObject("body").toString() : null;
+                Api.Result r = a.optBoolean("open") ? api.open(path, body) : api.request(path, body);
+                if (r.status == 200 && a.has("newPassword")) api.remember(a.getString("newPassword"), (login, next) -> {
+                    try { return new JSONObject(login).put("password", next).toString(); } catch (JSONException e) { return login; }
+                });
+                reply(id, result(r));
+                return;
+            }
             case "signin": {
                 JSONObject body = a.getJSONObject("body");
                 String login = a.getBoolean("stay") ? new JSONObject().put("username", body.getString("username"))

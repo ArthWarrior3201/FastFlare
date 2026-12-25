@@ -21,8 +21,9 @@ const native = (op, args = {}) => new Promise((resolve, reject) => {
   Native.call(id, op, JSON.stringify(args))
 })
 const OFFLINE = 'You seem to be offline. Check your connection and try again.'
-async function api(path, data) {
-  const res = await native('request', data === undefined ? {path} : {path, body: data})
+// open: works without being signed in. newPassword: what to remember once the server has accepted it.
+async function api(path, data, extra) {
+  const res = await native('request', {path, ...(data === undefined ? {} : {body: data}), ...extra})
   return checked(res)
 }
 function checked(res) {
@@ -91,7 +92,7 @@ function back() {
   if (!top) {
     if (user?.uid > 0 && query) { query = ''; if ($('q')) $('q').value = ''; load(true); return true }
     if (user?.uid > 0 && folder !== 'inbox') { show('inbox'); return true }
-    if (!user && $('entry')?.dataset.mode === 'signup') { gate('signin'); return true }
+    if (!user && ($('stage')?.dataset.mode === 'forgot' || $('entry')?.dataset.mode === 'signup')) { gate('signin'); return true }
     return false
   }
   if (top.locked) return true
@@ -99,8 +100,47 @@ function back() {
   return true
 }
 
+/* ---------- Pieces the account forms share ---------- */
+const MIN = 12
+const secret = (id, label, hint = '', use = 'current') => `<label class="t" for="${id}">${label}</label>
+  <div class="field">${icon('lock')}<input id="${id}" type="password" autocomplete="${use === 'off' ? 'off' : use + '-password'}" maxlength="${use === 'off' ? 512 : 1024}" placeholder="${hint}">
+  <button type="button" class="icon" data-eye="${id}" aria-label="Show what you typed">${icon('eye')}</button></div>`
+const contactField = `<label class="t" for="email">Contact email</label><div class="field">${icon('mail')}<input id="email" type="email" autocomplete="email" maxlength="254" placeholder="you@example.com"></div>`
+const questionFields = (saved = false) => `<label class="t" for="question">Security question</label>
+  <div class="field pick"><select id="question"><option value="">Loading questions…</option></select>${icon('down')}</div>
+  ${secret('answer', 'Security answer', 'Enter a private answer', 'off')}
+  <small class="hint">${saved ? '' : 'You need this to reset a forgotten password. '}Capital letters don't matter.${saved ? '' : ' Keep the question and answer somewhere private.'}</small>`
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-eye]')
+  if (!b) return
+  const field = $(b.dataset.eye), hide = field.type === 'text'
+  field.type = hide ? 'password' : 'text'
+  b.innerHTML = icon(hide ? 'eye' : 'hide')
+  b.setAttribute('aria-label', hide ? 'Show what you typed' : 'Hide what you typed')
+})
+let questions = null
+async function loadQuestions() {
+  const box = $('question')
+  try {
+    if (!questions) questions = await api('/api/recovery/questions', undefined, {open: true})
+    if (!box.isConnected) return
+    box.innerHTML = '<option value="">Choose a question</option>' + questions.map(q => `<option>${esc(q)}</option>`).join('')
+  } catch {
+    if (!box.isConnected) return
+    box.innerHTML = '<option value="">Waiting for a connection…</option>'
+    setTimeout(() => { if (box.isConnected) loadQuestions() }, 4000)
+  }
+}
+const emailOK = s => /^\S+@\S+\.\S{2,}$/.test(s)
+const same = (a, b) => a.trim().replace(/\s+/g, ' ').toLowerCase() === b.trim().replace(/\s+/g, ' ').toLowerCase()
+const fail = text => { $('error').textContent = text; $('error').hidden = false; $('error').scrollIntoView({block: 'nearest'}) }
+/* Returns what is wrong with a question and answer, or nothing. */
+const questionProblem = password => !$('question').value ? 'Choose a security question.' : !$('answer').value.trim() ? 'Enter your security answer.'
+  : same($('answer').value, password) ? 'Use an answer that is different from your password.' : ''
+const newPasswordProblem = () => $('newPass').value.length < MIN ? `Use a new password of at least ${MIN} characters.` : $('newPass').value !== $('confirmPass').value ? "The two passwords don't match." : ''
+
 /* ---------- Sign in and sign up ---------- */
-function gate(mode, message) {
+function gate(mode, message, name = '') {
   user = null
   closeAll()
   const up = mode === 'signup', wait = CONFIG.signup === 'waitlist'
@@ -108,35 +148,29 @@ function gate(mode, message) {
     <h1>${up ? (wait ? 'Request an account' : 'Create your account') : 'Welcome back'}</h1>
     <p>${up ? (wait ? 'Choose an address and password. You can sign in to check your request while we review it.' : 'Choose your address and a password.') : 'Sign in to your FastFlare account.'}</p>
     <form id="entry" data-mode="${mode}" novalidate>
-    ${up ? `<label class="t" for="name">Full name</label><div class="field">${icon('user')}<input id="name" autocomplete="name" maxlength="80" placeholder="Your name"></div>
-    <label class="t" for="email">Contact email</label><div class="field">${icon('mail')}<input id="email" type="email" autocomplete="email" maxlength="254" placeholder="you@example.com"></div>` : ''}
+    ${up ? `<label class="t" for="name">Full name</label><div class="field">${icon('user')}<input id="name" autocomplete="name" maxlength="80" placeholder="Your name"></div>${contactField}` : ''}
     <label class="t" for="username">${up ? 'Your new address' : 'Email or username'}</label>
-    <div class="field">${icon('mail')}<input id="username" autocomplete="username" maxlength="254" placeholder="${up ? 'username' : 'Enter your username or email'}" autocapitalize="none" autocorrect="off" spellcheck="false">${up ? `<span class="suffix" id="suffix">@${esc(CONFIG.domain)}</span>` : ''}</div>
-    <label class="t" for="password">Password</label>
-    <div class="field">${icon('lock')}<input id="password" type="password" autocomplete="${up ? 'new' : 'current'}-password" maxlength="1024" placeholder="${up ? 'At least 12 characters' : 'Enter your password'}">${iconButton('eye', 'Show password', 'eye')}</div>
+    <div class="field">${icon('mail')}<input id="username" autocomplete="username" maxlength="254" value="${esc(name)}" placeholder="${up ? 'username' : 'Enter your username or email'}" autocapitalize="none" autocorrect="off" spellcheck="false">${up ? `<span class="suffix" id="suffix">@${esc(CONFIG.domain)}</span>` : ''}</div>
+    ${secret('password', 'Password', up ? `At least ${MIN} characters` : 'Enter your password', up ? 'new' : 'current')}
+    ${up ? questionFields() : '<button type="button" class="link" id="forgot">Forgot password?</button>'}
     <label class="check"><span>Keep me signed in</span><input id="stay" class="switch" type="checkbox" checked></label>
     <div id="error" class="error" role="alert" ${message ? '' : 'hidden'}>${esc(message)}</div>
     <button class="primary" id="go">${up ? (wait ? 'Request an account' : 'Create account') : 'Sign in'} ${icon('arrow')}</button></form></div>
     <div class="below">${up ? '<button id="swap">Back to sign in</button>' : CONFIG.signup === 'closed' ? '' : `New to FastFlare? <button id="swap">${wait ? 'Request an account' : 'Create an account'}</button>`}</div></section></div>`
   if ($('swap')) $('swap').onclick = () => gate(up ? 'signin' : 'signup')
-  if (up) $('username').oninput = () => $('suffix').hidden = $('username').value.includes('@')
-  $('eye').onclick = () => {
-    const showing = $('password').type === 'text'
-    $('password').type = showing ? 'password' : 'text'
-    $('eye').innerHTML = icon(showing ? 'eye' : 'hide')
-    $('eye').setAttribute('aria-label', showing ? 'Show password' : 'Hide password')
-  }
-  const fail = text => { $('error').textContent = text; $('error').hidden = false; $('error').scrollIntoView({block: 'nearest'}) }
-  if (info.desktop) $(up ? 'name' : 'username').focus()
+  if (up) { $('username').oninput = () => $('suffix').hidden = $('username').value.includes('@'); loadQuestions() }
+  else $('forgot').onclick = () => forgot($('username').value.trim())
+  if (info.desktop) $(up ? 'name' : name ? 'password' : 'username').focus()
   $('entry').onsubmit = async e => {
     e.preventDefault()
     const data = {username: $('username').value.trim(), password: $('password').value}
-    if (up) Object.assign(data, {name: $('name').value.trim(), email: $('email').value.trim()})
+    if (up) Object.assign(data, {name: $('name').value.trim(), email: $('email').value.trim(), question: $('question').value, answer: $('answer').value})
     if (up && !data.name) return fail('Enter your name.')
-    if (up && !/^\S+@\S+\.\S{2,}$/.test(data.email)) return fail('Enter a contact email address we can reach you on.')
+    if (up && !emailOK(data.email)) return fail('Enter a contact email address we can reach you on.')
     if (!data.username) return fail(up ? 'Choose a username.' : 'Enter your email or username.')
     if (!data.password) return fail('Enter your password.')
-    if (up && data.password.length < 12) return fail('Use a password of at least 12 characters.')
+    if (up && data.password.length < MIN) return fail(`Use a password of at least ${MIN} characters.`)
+    if (up && questionProblem(data.password)) return fail(questionProblem(data.password))
     $('go').disabled = true
     $('error').hidden = true
     try {
@@ -145,15 +179,118 @@ function gate(mode, message) {
       await enter()
     } catch (err) {
       if (!$('entry')) return toast(err.message)
-      fail(up && [404, 405].includes(err.status) ? 'Sign-up has changed. Please update the app and try again.' : err.message)
+      fail(up && [404, 405, 422].includes(err.status) ? 'Sign-up has changed. Please update the app and try again.' : err.message)
       $('go').disabled = false
     }
   }
 }
 
-/* Decides where a signed-in person belongs: their inbox, or the page about their request. */
+/* A card with one form in it, for the recovery steps below. */
+function card(where, title, text, fields, action, onsubmit, below = '') {
+  where.innerHTML = `<div class="card"><h1>${title}</h1><p>${text}</p><form id="entry" data-mode="${where.dataset.mode || ''}" novalidate>${fields}
+    <div id="error" class="error" role="alert" hidden></div><button class="primary" id="go">${action} ${icon('arrow')}</button></form></div>${below}`
+  $('entry').onsubmit = async e => {
+    e.preventDefault()
+    $('error').hidden = true
+    $('go').disabled = true
+    try { await onsubmit() }
+    catch (err) { if ($('error')) fail(err.message) }
+    if ($('go')) $('go').disabled = false
+  }
+  if (info.desktop) $('entry').querySelector('input').focus()
+}
+const note = (where, title, text, action, go) => {
+  where.innerHTML = `<div class="card"><h1>${title}</h1><p>${esc(text)}</p><button class="primary" id="go">${action}</button></div>`
+  $('go').onclick = go
+}
+function stage(mode) {
+  root.innerHTML = `<div class="gate">${landscape()}<section class="auth">${brand}<div id="stage" data-mode="${mode}"></div></section></div>`
+  return $('stage')
+}
+
+/* Forgot password: name, then question and answer, then a new password. */
+function forgot(name = '') {
+  user = null
+  closeAll()
+  const at = stage('forgot'), leave = '<div class="below"><button id="swap">Back to sign in</button></div>'
+  const ready = () => { $('swap').onclick = () => gate('signin', '', name) }
+  card(at, 'Forgot password?', 'Enter your FastFlare address. You will need the security question and answer you saved.',
+    `<label class="t" for="username">Email or username</label><div class="field">${icon('mail')}<input id="username" autocomplete="username" maxlength="254" value="${esc(name)}" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="Enter your username or email"></div>`,
+    'Continue', async () => {
+      name = $('username').value.trim()
+      if (!name) return fail('Enter your email or username.')
+      card(at, 'Verify your identity', 'Choose your saved question and enter the answer. Five wrong answers lock password reset for 24 hours.', questionFields(true), 'Verify answer', async () => {
+        const problem = questionProblem('')
+        if (problem) return fail(problem)
+        try { await api('/api/recovery/verify', {username: name, question: $('question').value, answer: $('answer').value}, {open: true}) }
+        catch (e) {
+          if (e.status === 423) return note(at, 'Reset locked', e.message, 'Back to sign in', () => gate('signin', '', name))
+          throw e
+        }
+        card(at, 'Choose a new password', `Use at least ${MIN} characters. This step expires in 10 minutes.`,
+          secret('newPass', 'New password', `At least ${MIN} characters`, 'new') + secret('confirmPass', 'Confirm password', 'Type it again', 'new'), 'Reset password', async () => {
+            if (newPasswordProblem()) return fail(newPasswordProblem())
+            try { await api('/api/recovery/reset', {username: name, password: $('newPass').value}, {open: true}) }
+            catch (e) {
+              if (e.status === 403) return note(at, 'Reset expired', 'That took a little too long. Please start again.', 'Start again', () => forgot(name))
+              if (e.status === 423) return note(at, 'Reset locked', e.message, 'Back to sign in', () => gate('signin', '', name))
+              throw e
+            }
+            note(at, 'Password updated', 'Sign in with your new password.', 'Sign in', () => gate('signin', '', name))
+          }, leave)
+        ready()
+      }, leave)
+      ready()
+      loadQuestions()
+    }, leave)
+  ready()
+}
+
+/* The server can ask for something before it opens the inbox. */
+function required() {
+  closeAll()
+  if (user.required_action !== 'ADD_SECURITY_QUESTION') {
+    note(stage('required'), 'Please update the app', 'Your account needs a step that this version of FastFlare Mail does not have yet.', 'Check for updates', () => checkUpdate(true))
+    return
+  }
+  const at = stage('required'), contact = user.needs_contact
+  card(at, 'Secure your account', 'Set a security question and choose a new password to continue.',
+    `<b class="address">${esc(user.alias + '@' + user.domain)}</b>` + secret('current', 'Current password', 'Enter your password') + (contact ? contactField : '') + questionFields() +
+    secret('newPass', 'New password', `At least ${MIN} characters`, 'new') + secret('confirmPass', 'Confirm new password', 'Type it again', 'new'), 'Save and continue', async () => {
+      const now = $('current').value, next = $('newPass').value, email = contact ? $('email').value.trim() : undefined
+      if (!now) return fail('Enter your current password.')
+      if (contact && !emailOK(email)) return fail('Enter a contact email address we can reach you on.')
+      const problem = questionProblem(next) || newPasswordProblem() || (next === now ? 'Choose a new password that is different from your current one.' : '') || questionProblem(now)
+      if (problem) return fail(problem)
+      try { await api('/api/recovery/setup', {question: $('question').value, answer: $('answer').value, password: now, new_password: next, ...(contact ? {email} : {})}, {newPassword: next}) }
+      catch (e) { if (e.status === 401) return signedOut(); throw e }
+      await enter()
+      toast('Your account is secured')
+    }, '<div class="below"><button id="swap">Log out</button></div>')
+  $('swap').onclick = logout
+  loadQuestions()
+}
+
+/* Account security: set or replace the question later on. */
+function security() {
+  const l = layer(`<section class="page up"><header>${iconButton('shut', 'Close', 'close')}<h2>Account security</h2></header><div class="scroll plain"><div id="stage" data-mode="security"></div></div></section>`)
+  l.el.querySelector('#shut').onclick = back
+  const at = l.el.querySelector('#stage')
+  card(at, 'Password recovery', 'Set or replace the question that lets you reset a forgotten password.', secret('current', 'Current password', 'Enter your password') + questionFields(), 'Save security question', async () => {
+    if (!$('current').value) return fail('Enter your current password.')
+    if (questionProblem($('current').value)) return fail(questionProblem($('current').value))
+    try { await api('/api/recovery/setup', {question: $('question').value, answer: $('answer').value, password: $('current').value}) }
+    catch (e) { if (e.status === 401) return signedOut(); throw e }
+    l.close()
+    toast('Security question saved')
+  })
+  loadQuestions()
+}
+
+/* Decides where a signed-in person belongs: a required step, their inbox, or the page about their request. */
 async function enter() {
   user = await api('/api/me')
+  if (user.required_action) return required()
   if (user.uid > 0) { cache.set({...(cache.get() || {}), user}); mailbox(); native('ready').catch(() => {}); return }
   review()
 }
@@ -164,7 +301,8 @@ function review() {
   root.innerHTML = `<div class="gate">${landscape()}<section class="auth">${brand}<div class="card"><p>Request #${esc(user.id)}</p>
     <h1>${denied ? 'Request denied' : 'Your account is being reviewed'}</h1><b class="address">${esc(user.alias + '@' + user.domain)}</b>
     <p>${denied ? 'Your request was denied. No account was created.' : 'Your inbox opens here by itself once your account is approved. You can close the app and come back later.'}</p>
-    <button class="quiet" id="out">${icon('logout')}Log out</button></div></section></div>`
+    <button class="quiet" id="safe">${icon('lock')}Account security</button><button class="quiet" id="out">${icon('logout')}Log out</button></div></section></div>`
+  $('safe').onclick = security
   $('out').onclick = logout
   if (denied) return
   const id = user.id
@@ -173,6 +311,7 @@ function review() {
     try {
       const next = await api('/api/me')
       if (user?.id !== id) return
+      if (next.required_action) { user = next; return required() }
       if (next.uid > 0) { user = next; toast('Your account is approved'); return enter() }
       if (next.status !== 'pending') { user = next; return review() }
     } catch (e) { if (e.status === 401) return signedOut() }
@@ -274,7 +413,10 @@ async function load(fresh) {
     if (id !== serial) return
     loading = false
     if (e.status === 401) return signedOut()
-    if (e.status === 403) return enter().catch(() => {})
+    if (e.status === 403) { // a required step or a changed account; never loop back into the same refusal
+      const me = await api('/api/me').catch(() => null)
+      if (me && (me.required_action || me.uid <= 0)) { user = me; closeAll(); return me.required_action ? required() : review() }
+    }
     offline = e.status === 0
     notice()
     more = false
@@ -446,6 +588,7 @@ function compose(from = {}) {
 function account() {
   const l = sheet(`<div class="who">${avatar(user.name)}<div><h2>${esc(user.name)}</h2><small>${esc(user.alias + '@' + user.domain)}</small></div></div>
     <label class="item">${icon('bell')}<span>New mail alerts<small id="alertNote">${info.desktop ? 'While FastFlare Mail is open' : info.stay ? 'Checks about every 15 minutes' : 'Works while “Keep me signed in” is on'}</small></span><input type="checkbox" class="switch" id="alerts" ${info.notify ? 'checked' : ''}></label>
+    <button class="item" id="safe">${icon('lock')}<span>Account security<small>Password recovery question</small></span></button>
     <button class="item" id="upd">${icon('update')}<span>${info.update ? 'Update available' : 'Check for updates'}<small>Version ${esc(info.versionName)}</small></span></button>
     <button class="item" id="bye">${icon('logout')}<span>Log out</span></button>`)
   l.el.querySelector('#alerts').onchange = async e => {
@@ -454,6 +597,7 @@ function account() {
     if (e.target.checked && !r.on) toast('Allow notifications for FastFlare Mail in your phone settings.')
     e.target.checked = r.on
   }
+  l.el.querySelector('#safe').onclick = () => { l.close(); security() }
   l.el.querySelector('#upd').onclick = () => { l.close(); checkUpdate(true) }
   l.el.querySelector('#bye').onclick = () => { l.close(); logout() }
 }

@@ -37,6 +37,10 @@ a{color:var(--accent);text-decoration:none}
 .field:focus-within{border-color:#fa875b;box-shadow:0 0 0 3px #ff834316}.field input{height:50px;color:#f7f7fa}.field input:focus-visible{outline:0}
 .field .icon{margin-right:-12px;min-height:48px}.suffix{font-size:14px;color:#c0c6eb;white-space:nowrap}
 .card .primary,.card .quiet{width:100%;margin-top:22px;min-height:50px}
+.pick{position:relative;padding-right:0}.pick select{appearance:none;-webkit-appearance:none;flex:1;min-width:0;height:50px;padding:0 42px 0 0;border:0;outline:0;background:none;color:#f7f7fa;font:inherit;font-size:16px;text-overflow:ellipsis}.pick option{background:#131840;color:#f7f7fa}.pick svg{position:absolute;right:13px;pointer-events:none}
+.hint{display:block;margin-top:9px;color:var(--muted);font-size:13px}
+.link{display:flex;margin:6px -8px 0 auto;padding:0 8px;min-height:44px;font-size:14px;color:var(--accent);font-weight:500}.link+.check{margin-top:0}
+.card .quiet+.quiet{margin-top:10px}.plain .card{background:none;border:0;box-shadow:none;padding:0;max-width:520px;margin:auto}
 .check{display:flex;align-items:center;gap:12px;min-height:48px;margin-top:10px;color:#dcdde2}
 .check span{flex:1}
 .switch{appearance:none;-webkit-appearance:none;flex:none;width:46px;height:28px;border-radius:14px;background:#2a3163;position:relative;transition:background .18s}

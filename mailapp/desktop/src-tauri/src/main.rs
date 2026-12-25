@@ -41,7 +41,7 @@ fn shown(app: &AppHandle, newest: i64) {
     if newest > before { set(app, "newest", json!(newest)); }
 }
 fn result(r: Reply) -> Value {
-    let body = serde_json::from_slice::<Value>(&r.body).ok().filter(Value::is_object).unwrap_or(json!({}));
+    let body = serde_json::from_slice::<Value>(&r.body).ok().filter(|v| v.is_object() || v.is_array()).unwrap_or(json!({}));
     json!({ "status": r.status, "body": body })
 }
 
@@ -82,7 +82,12 @@ fn run(app: &AppHandle, op: &str, a: Value) -> Result<Value, String> {
         "start" => json!({
             "versionName": app.package_info().version.to_string(), "versionCode": 0, "desktop": true,
             "signedIn": s.api.signed_in(), "stay": s.api.stays(), "notify": notify_on(app), "message": 0 }),
-        "request" => result(s.api.request(&text("path"), a.get("body").map(Value::to_string).as_deref())),
+        "request" => {
+            let (path, body) = (text("path"), a.get("body").map(Value::to_string));
+            let r = if a["open"] == true { s.api.open(&path, body.as_deref()) } else { s.api.request(&path, body.as_deref()) };
+            if let (200, Some(next)) = (r.status, a["newPassword"].as_str()) { s.api.remember(next); }
+            result(r)
+        }
         "signin" => {
             let b = &a["body"];
             let login = (a["stay"] == true).then(|| json!({ "username": b["username"], "password": b["password"] }).to_string());
